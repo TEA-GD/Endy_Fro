@@ -1,6 +1,7 @@
 import ipaddress
 import re
 from datetime import datetime
+from pathlib import Path
 
 SYSLOG = re.compile(
     r"^<\d+>\d+ (?P<timestamp>\S+) (?P<host>\S+) "
@@ -74,3 +75,28 @@ def parse_cef(line):
             "extensions": fields,
         },
     }
+
+
+NAME = "cef"
+parse = parse_cef
+INSERT = """
+INSERT INTO public."2FA" (
+    source, parser, record_hash, occurred_at, host, event_type, external_id,
+    severity, message, username, outcome, source_ip, details, raw_line
+) VALUES (
+    %(source)s, %(parser)s, %(record_hash)s, %(occurred_at)s, %(host)s,
+    %(event_type)s, %(external_id)s, %(severity)s, %(message)s, %(username)s,
+    %(outcome)s, %(source_ip)s, %(details)s, %(raw_line)s
+)
+ON CONFLICT (source, parser, record_hash) DO NOTHING
+"""
+
+
+def setup(connection):
+    connection.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+
+
+def adapt(event):
+    from psycopg.types.json import Jsonb
+
+    return {**event, "details": Jsonb(event["details"])}

@@ -1,5 +1,3 @@
-BEGIN;
-
 DO $$
 BEGIN
     IF to_regclass('public."2FA"') IS NULL AND to_regclass('public.log_events') IS NOT NULL THEN
@@ -35,5 +33,3 @@ CREATE INDEX IF NOT EXISTS two_fa_time_idx
 
 CREATE INDEX IF NOT EXISTS two_fa_source_time_idx
     ON public."2FA" (source, occurred_at DESC, id DESC);
-
-COMMIT;
