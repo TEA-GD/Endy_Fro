@@ -51,6 +51,17 @@ PYTHON
 
     if ! LOG_ADMIN_DATABASE_URL="${connections[0]}" "$python" "$source_dir/import_logs.py" \
         setup --core-only --database="$database"; then
+        if ! id -u postgres >/dev/null 2>&1; then
+            printf '%s\n' \
+                'Local PostgreSQL setup could not connect, and this server has no postgres OS account.' \
+                'Install and start the PostgreSQL server locally, then rerun this installer.' \
+                'For a PostgreSQL server on another machine, set LOG_ADMIN_DATABASE_URL instead.' >&2
+            exit 2
+        fi
+        if ! command -v psql >/dev/null; then
+            printf '%s\n' 'Install the PostgreSQL client (psql) for local administration, then rerun this installer.' >&2
+            exit 2
+        fi
         printf '%s\n' 'Trying local PostgreSQL administration as the postgres account.'
         if ! command -v sudo >/dev/null; then
             printf '%s\n' 'Local setup requires an authorized PostgreSQL role or sudo access to the postgres account.' >&2
