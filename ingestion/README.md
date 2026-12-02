@@ -4,15 +4,17 @@
 
 Run the installers from a checkout or from the bundles below. They require Bash, Python 3.10 or newer with venv support, and a running PostgreSQL server. The Endy installer also needs access to the configured Python package index.
 
-1. Set `LOG_ADMIN_DATABASE_URL` to a PostgreSQL maintenance connection, such as the `postgres` database, with a role that can create databases. Run `bash ingestion/install-endy.sh`. This installs the `endy` command in `~/.local/bin`, creates or reuses `endy_logs`, and prepares its migration history. Pass the database name as the first argument if your Endy database has a different name.
-2. Set `LOG_DATABASE_URL` to the Endy database using a role with table creation and migration permissions. Run `bash ingestion/install-2fa.sh`. This installs the 2FA module and creates or upgrades `public."2FA"`.
-3. Set `LOG_DATABASE_URL` to an importer account for the same database and run:
+1. Run `bash ingestion/install-endy.sh` as the Linux user who will run Endy. It installs `~/.local/bin/endy` and creates or reuses `endy_logs` on local PostgreSQL. If your Linux user cannot create the database directly, the installer tries `sudo -u postgres` with the local `psql` client. This creates a matching PostgreSQL login role if needed and makes it the owner of a new database. Local PostgreSQL must allow that user to connect, typically through peer authentication. Pass a database name as the first argument to use a different name.
+2. Run `bash ingestion/install-2fa.sh`. It uses the local connection saved by Endy and creates or upgrades `public."2FA"`.
+3. Import a log file:
 
    ```bash
    ~/.local/bin/endy import --module cef --source office-2fa /path/to/2fa.log
    ```
 
-Set `ENDY_PREFIX` to an absolute path to choose a different installation location. Use the same prefix for both installers. Run the corresponding installer again to update Endy or 2FA. The database stays in PostgreSQL and connection strings are supplied through the environment.
+For remote PostgreSQL, set `LOG_ADMIN_DATABASE_URL` before installing Endy and `LOG_DATABASE_URL` before installing 2FA or importing. The remote setup account needs database creation and migration permissions. Explicit environment values override the saved local connection for imports. The installer leaves ownership of existing databases and roles as configured.
+
+Set `ENDY_PREFIX` to an absolute path to choose a different installation location. Use the same prefix for both installers. Run the corresponding installer again to update Endy or 2FA. The database stays in PostgreSQL. The saved local connection contains the database and role names and does not contain a password.
 
 To prepare two independent bundles from the repository root:
 

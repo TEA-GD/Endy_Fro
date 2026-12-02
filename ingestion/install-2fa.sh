@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ ${1:-} == --help ]]; then
-    printf '%s\n' 'Usage: install-2fa.sh' 'Set LOG_DATABASE_URL to the existing Endy database using a table owner account.' 'Use the same ENDY_PREFIX as the Endy installer.'
+    printf '%s\n' 'Usage: install-2fa.sh' 'Uses the local Endy database by default. For another server, set LOG_DATABASE_URL.' 'Use the same ENDY_PREFIX as the Endy installer.'
     exit 0
 fi
 
@@ -11,7 +11,6 @@ if (( $# != 0 )); then
     exit 2
 fi
 
-: "${LOG_DATABASE_URL:?Set LOG_DATABASE_URL to the Endy database before installing 2FA.}"
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 prefix=${ENDY_PREFIX:-"$HOME/.local"}
 app_dir="$prefix/lib/endy"
