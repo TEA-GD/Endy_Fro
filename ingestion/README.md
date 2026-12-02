@@ -8,29 +8,21 @@ python3 -m venv .venv
 python -m pip install -r ingestion/requirements.txt
 ```
 
-## 1. Create or select a database
+## Create or upgrade Endy's database
 
-Set `LOG_ADMIN_DATABASE_URL` to a PostgreSQL connection string for a role with `CREATEDB`. Point it at an existing maintenance database such as `postgres`, then run:
-
-```bash
-python ingestion/import_logs.py init-db endy_logs
-```
-
-You can repeat this command. It reuses a database with that name. If you already have a database, skip this step. The tool creates databases on a running PostgreSQL server.
-
-## 2. Set up a parser module
-
-Set `LOG_DATABASE_URL` to the target database using an account with permission to create the module's tables or migrate its existing tables, then run:
+Set `LOG_ADMIN_DATABASE_URL` to a PostgreSQL connection string pointing to a maintenance database such as `postgres`. The account needs `CREATEDB` for first install and must own the Endy tables or have the privileges required by the migrations. Then run:
 
 ```bash
-python ingestion/import_logs.py init-module --module cef
+python ingestion/import_logs.py setup
 ```
 
-The built-in `cef` module creates `public."2FA"` if needed. If the old `public.log_events` table exists and `public."2FA"` does not, it renames the old table in place, preserving its rows and grants. If both exist, it uses `public."2FA"`. Keep the double quotes around the table name in SQL.
+On the first run, Endy creates `endy_logs` and initializes the built-in 2FA module. After updating Endy, run the same command. It opens the existing database, applies pending migrations, and preserves existing events. Use `--database NAME` if an earlier installation used a different database name. The database server must already be running.
 
-For a compatible existing table, skip module setup and import directly. The module's INSERT statement defines the columns and constraints the existing table must support. The 2FA module expects the table defined in [schema.sql](schema.sql).
+The 2FA module creates `public."2FA"` if needed. If the older `public.log_events` table exists and `public."2FA"` does not, Endy renames the old table in place, preserving rows and grants. If both tables exist, it uses `public."2FA"`. Keep the double quotes around the table name in SQL.
 
-## 3. Import a file
+For a separate module, specify `--module my_parsers.firewall`. Repeat `--module` for every module you want to set up or upgrade, including `--module cef` for 2FA. With no module options, Endy sets up 2FA. The older `init-db` and `init-module` commands remain available for separate administration. For a compatible existing table managed elsewhere, import directly without module setup.
+
+## Import a file
 
 Set `LOG_DATABASE_URL` to the same database with an importer account. For existing roles named `log_importer` and `portal_reader`, the table owner can grant access as follows. Both roles also need database CONNECT access.
 
@@ -64,8 +56,9 @@ Put your Python module on `PYTHONPATH` or install it into the virtual environmen
 - `parse(line)` returns a dictionary of fields, or raises `ValueError` for a malformed record. The importer adds `source`, `parser`, `record_hash`, and `raw_line`.
 - `adapt(event)` returns the parameters expected by the INSERT statement. Use it to map field names or adapt types such as JSONB.
 - `INSERT` is a parameterized, single-row insert statement. For replay protection, use a unique key and `ON CONFLICT DO NOTHING` for duplicates.
-- `setup(connection)` is needed only for `init-module`. It should create or migrate the module's tables and be safe to run again. The tool manages the transaction.
+- `MIGRATIONS` is an ordered tuple of functions that take a PostgreSQL connection. Endy records applied versions in `public.endy_schema_migrations` in the same transaction as the schema changes. Append new functions to the tuple in future releases and leave earlier entries unchanged. Migration functions should let Endy manage the transaction.
+- Older modules can keep using `setup(connection)`. Endy calls it on every setup, so it must be safe to rerun. Modules for tables managed externally can omit both hooks and import directly.
 
-Each module controls its own table and columns. For example, run `init-module --module my_parsers.firewall` if that module needs to create a table, then select it with `import --module my_parsers.firewall`. See [cef.py](cef.py) for an implementation.
+Each module controls its own table and columns. For example, run `setup --module my_parsers.firewall` if that module needs to create a table, then select it with `import --module my_parsers.firewall`. See [cef.py](cef.py) for an implementation.
 
 The Web Forms incident queue uses its demo database. A Logs page can query PostgreSQL through a separate read-only connection.

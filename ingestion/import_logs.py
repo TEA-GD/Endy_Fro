@@ -64,7 +64,7 @@ def import_stream(stream, args, module, connection=None):
 def run_import(argv):
     parser = argparse.ArgumentParser(
         description="Import system logs into PostgreSQL.",
-        epilog="Setup commands: init-db DATABASE and init-module --module MODULE.",
+        epilog="Run setup to create or upgrade the Endy database.",
     )
     parser.add_argument("--source", required=True, help="Stable name for this log source")
     parser.add_argument("--parser", "--module", required=True, help="cef or an importable Python module")
@@ -120,49 +120,112 @@ def load_module(parser, name, functions):
     return module
 
 
+def ensure_database(connection, database):
+    from psycopg import sql
+    from psycopg.errors import DuplicateDatabase, UniqueViolation
+
+    max_length = int(connection.execute("SHOW max_identifier_length").fetchone()[0])
+    encoding = connection.info.encoding
+    if not database.strip() or "\x00" in database or len(database.encode(encoding)) > max_length:
+        raise ValueError(f"database name must be nonempty and at most {max_length} bytes")
+
+    lookup = "SELECT 1 FROM pg_database WHERE datname = %s"
+    if connection.execute(lookup, (database,)).fetchone():
+        return
+    # CREATE DATABASE requires an autocommit connection.
+    try:
+        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+    except (DuplicateDatabase, UniqueViolation):
+        if not connection.execute(lookup, (database,)).fetchone():
+            raise
+
+
+def upgrade_module(connection, module):
+    migrations = getattr(module, "MIGRATIONS", None)
+    if migrations is None:
+        module.setup(connection)
+        return
+
+    connection.execute("SELECT pg_advisory_xact_lock(158712413, 1)")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS public.endy_schema_migrations (
+            module text NOT NULL,
+            version integer NOT NULL CHECK (version > 0),
+            applied_at timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (module, version)
+        )
+    """)
+    applied = [
+        row[0] for row in connection.execute(
+            "SELECT version FROM public.endy_schema_migrations WHERE module = %s ORDER BY version",
+            (module.NAME,),
+        )
+    ]
+    if applied != list(range(1, len(applied) + 1)) or len(applied) > len(migrations):
+        raise ValueError(f"database migration history is incompatible with module {module.NAME!r}")
+
+    for version, migrate in enumerate(migrations[len(applied):], start=len(applied) + 1):
+        migrate(connection)
+        connection.execute(
+            "INSERT INTO public.endy_schema_migrations (module, version) VALUES (%s, %s)",
+            (module.NAME, version),
+        )
+
+
 def run_setup(command, argv):
     parser = argparse.ArgumentParser(prog=f"import_logs.py {command}")
-    if command == "init-db":
+    if command == "setup":
+        parser.add_argument("--database", default="endy_logs")
+        parser.add_argument("--module", action="append", help="Repeat for each module (default: cef)")
+    elif command == "init-db":
         parser.add_argument("database", help="Name of the database to create")
-        env_key = "LOG_ADMIN_DATABASE_URL"
     else:
         parser.add_argument("--module", "--parser", required=True)
-        env_key = "LOG_DATABASE_URL"
     args = parser.parse_args(argv)
+    env_key = "LOG_DATABASE_URL" if command == "init-module" else "LOG_ADMIN_DATABASE_URL"
     if not os.environ.get(env_key):
         parser.error(f"set {env_key}")
 
+    module_names = []
+    if command == "setup":
+        module_names = args.module or ["cef"]
+    elif command == "init-module":
+        module_names = [args.module]
+
+    modules = []
+    for name in module_names:
+        module = load_module(parser, name, ())
+        migrations = getattr(module, "MIGRATIONS", None)
+        if migrations is None:
+            if not callable(getattr(module, "setup", None)):
+                parser.error(f"module {name!r} must define setup() or MIGRATIONS")
+        elif (not isinstance(migrations, (tuple, list)) or not migrations
+              or not all(callable(migrate) for migrate in migrations)
+              or not isinstance(getattr(module, "NAME", None), str) or not module.NAME.strip()):
+            parser.error(f"module {name!r} must define a nonempty NAME and a sequence of migration functions")
+        modules.append(module)
+
     try:
         import psycopg
-        from psycopg import sql
-        from psycopg.errors import DuplicateDatabase, UniqueViolation
     except ImportError:
         parser.error("install ingestion/requirements.txt")
 
     try:
-        if command == "init-db":
-            # PostgreSQL requires CREATE DATABASE to run outside a transaction.
-            with psycopg.connect(os.environ[env_key], autocommit=True) as connection:
-                max_length = int(connection.execute("SHOW max_identifier_length").fetchone()[0])
-                if not args.database.strip() or len(args.database.encode("utf-8")) > max_length:
-                    parser.error(f"database name must be nonempty and at most {max_length} UTF-8 bytes")
-                exists = connection.execute(
-                    "SELECT 1 FROM pg_database WHERE datname = %s", (args.database,)
-                ).fetchone()
-                if not exists:
-                    try:
-                        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(args.database)))
-                    except (DuplicateDatabase, UniqueViolation):
-                        if not connection.execute(
-                            "SELECT 1 FROM pg_database WHERE datname = %s", (args.database,)
-                        ).fetchone():
-                            raise
+        dsn = os.environ[env_key]
+        connection_options = {}
+        if command != "init-module":
+            with psycopg.connect(dsn, autocommit=True) as connection:
+                ensure_database(connection, args.database)
             print(f"Database ready: {args.database}")
-        else:
-            module = load_module(parser, args.module, ("setup",))
-            with psycopg.connect(os.environ[env_key]) as connection:
-                module.setup(connection)
-            print(f"Module ready: {args.module}")
+            connection_options["dbname"] = args.database
+
+        for name, module in zip(module_names, modules):
+            with psycopg.connect(dsn, **connection_options) as connection:
+                upgrade_module(connection, module)
+            print(f"Module ready: {name}")
+    except ValueError as error:
+        print(f"Setup failed: {error}", file=sys.stderr)
+        return 2
     except psycopg.Error as error:
         print(f"PostgreSQL setup failed ({type(error).__name__}, SQLSTATE {error.sqlstate or 'unavailable'}).",
               file=sys.stderr)
@@ -172,7 +235,7 @@ def run_setup(command, argv):
 
 def main():
     argv = sys.argv[1:]
-    if argv and argv[0] in ("init-db", "init-module"):
+    if argv and argv[0] in ("setup", "init-db", "init-module"):
         return run_setup(argv[0], argv[1:])
     if argv and argv[0] == "import":
         argv = argv[1:]

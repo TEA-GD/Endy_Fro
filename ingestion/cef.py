@@ -96,6 +96,10 @@ def setup(connection):
     connection.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
 
 
+# Append new migrations here and leave earlier migrations unchanged.
+MIGRATIONS = (setup,)
+
+
 def adapt(event):
     from psycopg.types.json import Jsonb
 
