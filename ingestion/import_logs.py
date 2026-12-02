@@ -10,7 +10,7 @@ from cef import parse_cef
 
 PARSERS = {"cef": parse_cef}
 INSERT = """
-INSERT INTO public.log_events (
+INSERT INTO public."2FA" (
     source, parser, record_hash, occurred_at, host, event_type, external_id,
     severity, message, username, outcome, source_ip, details, raw_line
 ) VALUES (
