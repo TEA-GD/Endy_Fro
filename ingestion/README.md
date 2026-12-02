@@ -1,6 +1,31 @@
 # PostgreSQL log ingestion
 
-Run these commands from the repository root on the Linux log server. Python 3.10 or newer and a reachable PostgreSQL server are required.
+## Install Endy and 2FA on Linux
+
+Run the installers from a checkout or from the bundles below. They require Bash, Python 3.10 or newer with venv support, and a running PostgreSQL server. The Endy installer also needs access to the configured Python package index.
+
+1. Set `LOG_ADMIN_DATABASE_URL` to a PostgreSQL maintenance connection, such as the `postgres` database, with a role that can create databases. Run `bash ingestion/install-endy.sh`. This installs the `endy` command in `~/.local/bin`, creates or reuses `endy_logs`, and prepares its migration history. Pass the database name as the first argument if your Endy database has a different name.
+2. Set `LOG_DATABASE_URL` to the Endy database using a role with table creation and migration permissions. Run `bash ingestion/install-2fa.sh`. This installs the 2FA module and creates or upgrades `public."2FA"`.
+3. Set `LOG_DATABASE_URL` to an importer account for the same database and run:
+
+   ```bash
+   ~/.local/bin/endy import --module cef --source office-2fa /path/to/2fa.log
+   ```
+
+Set `ENDY_PREFIX` to an absolute path to choose a different installation location. Use the same prefix for both installers. Run the corresponding installer again to update Endy or 2FA. The database stays in PostgreSQL and connection strings are supplied through the environment.
+
+To prepare two independent bundles from the repository root:
+
+```bash
+git archive --format=tar.gz --output=endy-linux.tar.gz HEAD \
+  ingestion/install-endy.sh ingestion/import_logs.py ingestion/requirements.txt
+git archive --format=tar.gz --output=endy-2fa-linux.tar.gz HEAD \
+  ingestion/install-2fa.sh ingestion/cef.py ingestion/schema.sql
+```
+
+Extract each archive, then run its installer using the steps above. The commands below also show how to run Endy directly from a checkout.
+
+## Run directly from a checkout
 
 ```bash
 python3 -m venv .venv
@@ -8,7 +33,7 @@ python3 -m venv .venv
 python -m pip install -r ingestion/requirements.txt
 ```
 
-## Create or upgrade Endy's database
+### Create or upgrade Endy's database
 
 Set `LOG_ADMIN_DATABASE_URL` to a PostgreSQL connection string pointing to a maintenance database such as `postgres`. The account needs `CREATEDB` for first install and must own the Endy tables or have the privileges required by the migrations. Then run:
 

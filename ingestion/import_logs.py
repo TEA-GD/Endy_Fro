@@ -140,12 +140,7 @@ def ensure_database(connection, database):
             raise
 
 
-def upgrade_module(connection, module):
-    migrations = getattr(module, "MIGRATIONS", None)
-    if migrations is None:
-        module.setup(connection)
-        return
-
+def ensure_migration_history(connection):
     connection.execute("SELECT pg_advisory_xact_lock(158712413, 1)")
     connection.execute("""
         CREATE TABLE IF NOT EXISTS public.endy_schema_migrations (
@@ -155,6 +150,15 @@ def upgrade_module(connection, module):
             PRIMARY KEY (module, version)
         )
     """)
+
+
+def upgrade_module(connection, module):
+    migrations = getattr(module, "MIGRATIONS", None)
+    if migrations is None:
+        module.setup(connection)
+        return
+
+    ensure_migration_history(connection)
     applied = [
         row[0] for row in connection.execute(
             "SELECT version FROM public.endy_schema_migrations WHERE module = %s ORDER BY version",
@@ -176,7 +180,9 @@ def run_setup(command, argv):
     parser = argparse.ArgumentParser(prog=f"import_logs.py {command}")
     if command == "setup":
         parser.add_argument("--database", default="endy_logs")
-        parser.add_argument("--module", action="append", help="Repeat for each module (default: cef)")
+        selection = parser.add_mutually_exclusive_group()
+        selection.add_argument("--module", action="append", help="Repeat for each module (default: cef if installed)")
+        selection.add_argument("--core-only", action="store_true", help="Set up Endy without parser modules")
     elif command == "init-db":
         parser.add_argument("database", help="Name of the database to create")
     else:
@@ -187,8 +193,8 @@ def run_setup(command, argv):
         parser.error(f"set {env_key}")
 
     module_names = []
-    if command == "setup":
-        module_names = args.module or ["cef"]
+    if command == "setup" and not args.core_only:
+        module_names = args.module or (["cef"] if Path(__file__).with_name("cef.py").is_file() else [])
     elif command == "init-module":
         module_names = [args.module]
 
@@ -218,6 +224,10 @@ def run_setup(command, argv):
                 ensure_database(connection, args.database)
             print(f"Database ready: {args.database}")
             connection_options["dbname"] = args.database
+
+        if command == "setup" and not modules:
+            with psycopg.connect(dsn, **connection_options) as connection:
+                ensure_migration_history(connection)
 
         for name, module in zip(module_names, modules):
             with psycopg.connect(dsn, **connection_options) as connection:
