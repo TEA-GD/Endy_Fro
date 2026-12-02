@@ -89,3 +89,32 @@ Put your Python module on `PYTHONPATH` or install it into the virtual environmen
 Each module controls its own table and columns. For example, run `setup --module my_parsers.firewall` if that module needs to create a table, then select it with `import --module my_parsers.firewall`. See [cef.py](cef.py) for an implementation.
 
 The Web Forms incident queue uses its demo database. A Logs page can query PostgreSQL through a separate read-only connection.
+
+## Kaspersky Security Center events
+
+The independent module **KSCeventsparser** handles the first Kaspersky file
+format, with one UTF-8 RFC 5424 message per physical line and an
+`event@23668` structured data block. Install it next to the Endy importer:
+
+~~~bash
+endy_prefix="${ENDY_PREFIX:-$HOME/.local}"
+install -m 644 ingestion/KSCeventsparser.py "$endy_prefix/lib/endy/"
+"$endy_prefix/bin/endy" init-module --module KSCeventsparser
+~~~
+
+Import using the exact path to the first KSC log file:
+
+~~~bash
+"$endy_prefix/bin/endy" import --module KSCeventsparser \
+  --source office-ksc-events /path/to/ksc-events.log
+~~~
+
+If reading the log requires elevated permissions, use
+sudo cat /path/to/ksc-events.log and pipe the result to the same command
+with a final `-` in place of the filename. Run Endy as the user who installed it.
+
+Events are stored in `public.ksc_events`. The module uses the syslog timestamp
+as the event time, preserves the original line, and stores the structured
+parameters and message fields under `details`. Message field values are arrays
+to retain repeated labels. Use the same source name to deduplicate exact lines
+on replay.
