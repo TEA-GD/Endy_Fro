@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident queue · Endy Service Desk</title>
+<style>
+  :root { font: 100%/1.5 "Segoe UI", system-ui, sans-serif; color: #172b3b; background: #eef3f7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { background: #12283c; color: #fff; padding: 1rem max(1.25rem, calc((100vw - 72rem) / 2)); font-weight: 700; }
+  main { width: min(72rem, calc(100% - 2.5rem)); margin: 2.5rem auto; }
+  h1 { margin: 0; font-size: clamp(1.9rem, 5vw, 2.75rem); letter-spacing: -.035em; }
+  p { margin: .4rem 0 1.5rem; color: #475c70; }
+  section { background: #fff; border: 1px solid #d7e2ea; border-radius: .9rem; overflow: hidden; }
+  .filters { display: flex; flex-wrap: wrap; gap: 1rem; padding: 1.2rem; }
+  label { display: grid; gap: .35rem; font-weight: 600; }
+  label:first-child { flex: 1 1 17rem; }
+  input, select { width: 100%; font: inherit; color: inherit; background: #fff; border: 1px solid #8498aa; border-radius: .4rem; padding: .55rem .75rem; }
+  select { appearance: none; min-width: 10rem; padding-right: 2.5rem; background: linear-gradient(45deg, transparent 50%, #344e63 50%) right 1.15rem center / 6px 6px no-repeat, linear-gradient(135deg, #344e63 50%, transparent 50%) right .8rem center / 6px 6px no-repeat; }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; min-width: 43rem; border-collapse: collapse; text-align: left; }
+  th, td { padding: .85rem 1.2rem; border-top: 1px solid #e0e8ee; }
+  th { background: #f3f7fa; }
+  td:first-child { color: #175969; font-weight: 700; white-space: nowrap; }
+  .badge { display: inline-block; border-radius: 1rem; padding: .1rem .6rem; white-space: nowrap; background: #e9edf4; }
+  .new { background: #dcecfb; color: #134976; }
+  .progress { background: #fff0ca; color: #6f4900; }
+  .resolved { background: #d9f3e6; color: #155339; }
+  #count { margin: 0; padding: .8rem 1.2rem; border-top: 1px solid #e0e8ee; }
+</style>
+</head>
+<body>
+<header>Endy Service Desk</header>
+<main>
+  <h1 id="queue-heading">Incident queue</h1>
+  <p>Sample incident records for the service desk.</p>
+  <section aria-labelledby="queue-heading">
+    <div class="filters">
+      <label>Search incidents
+        <input id="search" type="search" placeholder="Incident ID, summary, or team">
+      </label>
+      <label>Status
+        <select id="status">
+          <option value="">All statuses</option>
+          <option>New</option>
+          <option>In progress</option>
+          <option>Resolved</option>
+        </select>
+      </label>
+    </div>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Incident records">
+      <table aria-labelledby="queue-heading">
+        <thead>
+          <tr><th scope="col">ID</th><th scope="col">Summary</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Assigned team</th></tr>
+        </thead>
+        <tbody id="records"></tbody>
+      </table>
+    </div>
+    <p id="count" role="status"></p>
+  </section>
+</main>
+<script>
+  const incidents = [
+    { id: "INC-1048", summary: "VPN drops during sign-in", priority: "High", status: "New", team: "Network Operations" },
+    { id: "INC-1047", summary: "Shared mailbox fails to sync", priority: "Medium", status: "In progress", team: "Messaging" },
+    { id: "INC-1046", summary: "Warehouse printer is offline", priority: "Medium", status: "New", team: "Desktop Support" },
+    { id: "INC-1045", summary: "Password reset page returns an error", priority: "High", status: "In progress", team: "Identity & Access" },
+    { id: "INC-1044", summary: "New laptop missing the VPN client", priority: "Low", status: "Resolved", team: "Desktop Support" }
+  ];
+
+  const statusClasses = { "New": "new", "In progress": "progress", "Resolved": "resolved" };
+  const search = document.querySelector("#search");
+  const statusFilter = document.querySelector("#status");
+  const records = document.querySelector("#records");
+  const count = document.querySelector("#count");
+
+  function renderIncidents() {
+    const query = search.value.trim().toLowerCase();
+    const matches = incidents.filter(({ id, summary, status, team }) =>
+      (!statusFilter.value || status === statusFilter.value) &&
+      [id, summary, team].some(value => value.toLowerCase().includes(query))
+    );
+
+    records.replaceChildren();
+    for (const { id, summary, priority, status, team } of matches) {
+      const row = records.insertRow();
+      row.insertCell().textContent = id;
+      row.insertCell().textContent = summary;
+      row.insertCell().textContent = priority;
+      const badge = document.createElement("span");
+      badge.className = "badge " + statusClasses[status];
+      badge.textContent = status;
+      row.insertCell().append(badge);
+      row.insertCell().textContent = team;
+    }
+    count.textContent = matches.length
+      ? matches.length + " of " + incidents.length + " incidents"
+      : "No incidents match your filters.";
+  }
+
+  search.addEventListener("input", renderIncidents);
+  statusFilter.addEventListener("change", renderIncidents);
+  renderIncidents();
+</script>
+</body>
+</html>
