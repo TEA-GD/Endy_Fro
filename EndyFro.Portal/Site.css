@@ -1,0 +1,21 @@
+body {
+    margin: 0;
+    background: #eef3f7;
+    color: #172b3b;
+    font: 1rem/1.5 "Segoe UI", sans-serif;
+}
+header { padding: 1rem 5%; background: #12283c; color: white; font-weight: 700; }
+main { width: 90%; max-width: 58rem; margin: 2rem auto; }
+form { background: white; border: 1px solid #d7e2ea; border-radius: .65rem; }
+.toolbar, .editor { padding: 1rem; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+input, select { box-sizing: border-box; max-width: 100%; border: 1px solid #74889a; border-radius: .3rem; padding: .5rem; font: inherit; }
+input[type="submit"] { background: #18596c; color: white; cursor: pointer; }
+.grid-scroll { overflow-x: auto; }
+.queue { width: 100%; border-collapse: collapse; text-align: left; }
+.queue th, .queue td { padding: .75rem 1rem; border-top: 1px solid #d7e2ea; }
+.queue th { background: #f2f6fa; }
+.editor { border-top: 1px solid #d7e2ea; }
+.editor h2 { margin-top: 0; font-size: 1.15rem; }
+.editor p { margin-bottom: 0; }
+.editor p:has(span:empty) { display: none; }
