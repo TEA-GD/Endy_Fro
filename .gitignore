@@ -5,3 +5,7 @@
 *.suo
 *.mdf
 *.ldf
+
+# Log ingestion
+.venv/
+__pycache__/

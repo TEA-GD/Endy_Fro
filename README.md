@@ -15,3 +15,7 @@ The first run creates the **EndyFroDemo** database on `(LocalDB)\MSSQLLocalDB` u
 Open **Default.aspx** in Solution Explorer and select **Design** or **Split**. Open **View → Toolbox** to drag Web Forms controls into the server form. Select a control and press **F4** to edit its properties. The grid fills from the database when the app runs. The C# event handlers are in **Default.aspx.cs**.
 
 This demo uses SQL Server Express LocalDB. Moving it to PostgreSQL would involve changing the data access in **IncidentDatabase.cs** and supplying a PostgreSQL connection string on the server. The root **index.html** is the original static prototype.
+
+## Log ingestion
+
+See [Import system logs into PostgreSQL](ingestion/README.md).
