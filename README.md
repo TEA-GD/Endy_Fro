@@ -19,3 +19,7 @@ This demo uses SQL Server Express LocalDB. Moving it to PostgreSQL would involve
 ## Log ingestion
 
 See [Import system logs into PostgreSQL](ingestion/README.md).
+
+## Log analysis and forwarding
+
+See [Analyze and forward collected events](analysis/README.md).
