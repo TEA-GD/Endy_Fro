@@ -17,7 +17,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 
-TABLES = {"2fa": "2FA", "ksc": "ksc_events"}
+TABLES = {"2fa": "2FA", "ksc": "ksc_events", "mikrotik": "mikrotik_events"}
 LOCK_ID = 773553102967051079
 SOURCE_DDL = """
 CREATE SCHEMA IF NOT EXISTS endy_analysis;

@@ -20,7 +20,14 @@ def parse_cef(line):
     if timestamp.utcoffset() is None:
         raise ValueError("timestamp must include a timezone")
 
-    body = match["body"]
+    event = parse_payload(match["body"])
+    event.update(occurred_at=timestamp, host=match["host"])
+    event["details"]["app"] = match["app"]
+    return event
+
+
+def parse_payload(body):
+    """Parse the CEF payload after the CEF: marker."""
     header = []
     for _ in range(7):
         field = HEADER_FIELD.match(body)
@@ -57,8 +64,6 @@ def parse_cef(line):
             pass
 
     return {
-        "occurred_at": timestamp,
-        "host": match["host"],
         "event_type": event_type,
         "external_id": fields.get("externalId"),
         "severity": severity,
@@ -67,7 +72,6 @@ def parse_cef(line):
         "outcome": fields.get("outcome"),
         "source_ip": source_ip,
         "details": {
-            "app": match["app"],
             "vendor": vendor,
             "product": product,
             "product_version": product_version,

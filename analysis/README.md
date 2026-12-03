@@ -1,7 +1,7 @@
 # Endy log analyzer
 
 The analyzer reads events already parsed by Endy. It backfills history from
-`public."2FA"` and/or `public.ksc_events`, normalizes each event, and forwards
+`public."2FA"`, `public.ksc_events`, or `public.mikrotik_events`, normalizes each event, and forwards
 it to a separate PostgreSQL database or an HTTPS JSON receiver.
 
 ## Set up the source and destination
@@ -15,7 +15,7 @@ and create triggers on them. Register only the modules installed in that
 database.
 
 ```sh
-python analysis/analyze_logs.py setup-source --dataset 2fa --dataset ksc
+python analysis/analyze_logs.py setup-source --dataset 2fa --dataset ksc --dataset mikrotik
 ```
 
 The registration queues existing rows and installs an insert trigger in the

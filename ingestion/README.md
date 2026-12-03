@@ -165,3 +165,69 @@ ORDER BY id DESC LIMIT 10;
 
 The previous `events.log` file can be imported separately with the normal
 batch command if you want to backfill old events.
+
+## MikroTik RouterOS events
+
+The `mikrotik` module reads CEF and syslog lines from the raw archive at
+`/var/log/Microti/events.log`. It writes to `public.mikrotik_events` and
+preserves the original line, CEF extensions or syslog topics, and parsed
+fields. BSD timestamps are interpreted in the collector's local timezone
+with the year inferred relative to the current date. When CEF has neither
+a usable timestamp extension nor a syslog timestamp, PostgreSQL uses the
+ingestion time. Check `details->>'timestamp_source'` to see which was used.
+
+Preview from a checkout without PostgreSQL:
+
+```bash
+python ingestion/import_logs.py import --module mikrotik --source office-mikrotik \
+  --dry-run /var/log/Microti/events.log
+```
+
+To use the installed Endy command, install the module and its CEF helper
+as the Endy user. The updated helper also supports the existing 2FA module.
+
+```bash
+endy_prefix="${ENDY_PREFIX:-$HOME/.local}"
+install -m 644 ingestion/mikrotik.py ingestion/cef.py "$endy_prefix/lib/endy/"
+"$endy_prefix/bin/endy" init-module --module mikrotik
+"$endy_prefix/bin/endy" import --module mikrotik --source office-mikrotik \
+  /var/log/Microti/events.log
+```
+
+If the Endy user cannot read the archive, pipe `sudo cat /var/log/Microti/events.log`
+to the same import command with `-` in place of the filename. Run Endy as its
+installed user. Use the same source name for the backfill and live receiver
+so identical archived lines are deduplicated.
+
+For live ingestion, keep the current TCP 2514 input and `omfile` action.
+Load `module(load="omprog")` once across the rsyslog configuration. Add
+the following action inside `ruleset(name="MicrotiEvents")`, after the
+`omfile` action. Replace the example Endy account and absolute path in
+`binary` with your installation values. If rsyslog already runs as that
+account, use the absolute Endy path directly without `runuser`.
+
+```rsyslog
+action(
+    type="omprog"
+    binary="/usr/sbin/runuser -u endy -- /home/endy/.local/bin/endy receive --module mikrotik --source office-mikrotik"
+    template="MicrotiRaw"
+    confirmMessages="on"
+    confirmTimeout="30000"
+    output="/var/log/Microti/endy-receiver.log"
+    action.resumeRetryCount="-1"
+    queue.type="Disk"
+    queue.filename="endy-mikrotik-events"
+    queue.maxDiskSpace="1g"
+    queue.checkpointInterval="1"
+    queue.syncQueueFiles="on"
+)
+```
+
+The queue uses the configured rsyslog work directory, which must be writable
+by the rsyslog service. Validate and restart with
+`sudo rsyslogd -N1 && sudo systemctl restart rsyslog`. Import the archive
+after enabling the action to cover events received before it started.
+
+On the analyzer checkout, register the new dataset with
+`python analysis/analyze_logs.py setup-source --dataset mikrotik` to forward
+its existing and future rows through the configured destination.
