@@ -20,6 +20,19 @@ def write_batch(connection, statement, batch):
     return inserted
 
 
+def parse_record(raw, source, module):
+    if "\x00" in raw or any(0xDC80 <= ord(char) <= 0xDCFF for char in raw):
+        raise ValueError("record contains NUL or invalid UTF-8")
+    event = module.parse(raw)
+    event.update(
+        source=source,
+        parser=module.NAME,
+        record_hash=hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+        raw_line=raw,
+    )
+    return event
+
+
 def import_stream(stream, args, module, connection=None):
     parsed = rejected = inserted = 0
     batch = []
@@ -29,21 +42,13 @@ def import_stream(stream, args, module, connection=None):
             continue
 
         try:
-            if "\x00" in raw or any(0xDC80 <= ord(char) <= 0xDCFF for char in raw):
-                raise ValueError("record contains NUL or invalid UTF-8")
-            event = module.parse(raw)
+            event = parse_record(raw, args.source, module)
         except ValueError as error:
             rejected += 1
             print(f"{args.file}:{number}: {error}", file=sys.stderr)
             continue
 
         parsed += 1
-        event.update(
-            source=args.source,
-            parser=module.NAME,
-            record_hash=hashlib.sha256(raw.encode("utf-8")).hexdigest(),
-            raw_line=raw,
-        )
         if connection is None:
             print(json.dumps(event, default=str, ensure_ascii=False))
         else:
@@ -64,7 +69,7 @@ def import_stream(stream, args, module, connection=None):
 def run_import(argv):
     parser = argparse.ArgumentParser(
         description="Import system logs into PostgreSQL.",
-        epilog="Run setup to create or upgrade the Endy database.",
+        epilog="Run setup to create or upgrade the Endy database, or receive for rsyslog.",
     )
     parser.add_argument("--source", required=True, help="Stable name for this log source")
     parser.add_argument("--parser", "--module", required=True, help="cef or an importable Python module")
@@ -102,6 +107,47 @@ def run_import(argv):
     except OSError as error:
         print(error, file=sys.stderr)
         return 2
+
+
+def run_receiver(argv):
+    parser = argparse.ArgumentParser(
+        prog="endy receive", description="Read rsyslog omprog records from standard input.",
+    )
+    parser.add_argument("--module", required=True)
+    parser.add_argument("--source", required=True)
+    args = parser.parse_args(argv)
+    if not args.source.strip():
+        parser.error("--source must contain a name")
+    if not os.environ.get("LOG_DATABASE_URL"):
+        parser.error("set LOG_DATABASE_URL or use the installed Endy local connection")
+    module = load_module(parser, args.module, ("parse", "adapt"))
+
+    try:
+        import psycopg
+    except ImportError:
+        parser.error("install ingestion/requirements.txt")
+
+    try:
+        with psycopg.connect(os.environ["LOG_DATABASE_URL"], autocommit=True) as connection:
+            # omprog expects readiness first, followed by one OK per handled line.
+            print("OK", flush=True)
+            for line in sys.stdin.buffer:
+                raw = line.decode("utf-8", errors="surrogateescape").rstrip("\r\n")
+                try:
+                    event = parse_record(raw, args.source, module)
+                except ValueError:
+                    # The raw archive is written separately by rsyslog.
+                    print(f"Rejected {args.module} record from {args.source}; see the raw archive.",
+                          file=sys.stderr, flush=True)
+                else:
+                    connection.execute(module.INSERT, module.adapt(event))
+                print("OK", flush=True)
+    except psycopg.Error as error:
+        # Exit without acknowledgment so rsyslog can retry the record.
+        print(f"PostgreSQL receiver failed ({type(error).__name__}, SQLSTATE {error.sqlstate or 'unavailable'}).",
+              file=sys.stderr, flush=True)
+        return 2
+    return 0
 
 
 def load_module(parser, name, functions):
@@ -247,6 +293,8 @@ def main():
     argv = sys.argv[1:]
     if argv and argv[0] in ("setup", "init-db", "init-module"):
         return run_setup(argv[0], argv[1:])
+    if argv and argv[0] == "receive":
+        return run_receiver(argv[1:])
     if argv and argv[0] == "import":
         argv = argv[1:]
     return run_import(argv)

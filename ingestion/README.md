@@ -118,3 +118,50 @@ as the event time, preserves the original line, and stores the structured
 parameters and message fields under `details`. Message field values are arrays
 to retain repeated labels. Use the same source name to deduplicate exact lines
 on replay.
+
+### Listen on TCP 1514 and save a raw file each day
+
+1. From the updated checkout, rerun `bash ingestion/install-endy.sh` as the
+   Endy user to install the `receive` command. Use the same database name
+   and prefix as before. Install and initialize `KSCeventsparser` using the
+   steps above if it is new on this machine.
+2. Use [kaspersky-rsyslog.conf](kaspersky-rsyslog.conf) in place of your
+   existing Kaspersky listener configuration. In the `binary` line, replace
+   the example Linux user `endy` and executable path with the account and
+   absolute path from your Endy installation. The example uses `runuser` for
+   rsyslog running as root. If rsyslog already runs as the Endy user, use
+   the absolute executable path directly, without `runuser`. The process
+   must be able to connect to PostgreSQL as the Endy user.
+3. Make sure each module load and TCP 1514 input appears only once. The
+   disk queue uses rsyslog's configured `workDirectory`, which must be
+   writable by rsyslog. Restrict inbound TCP 1514 to your KSC sender in your
+   firewall, or enable the sender filter in the snippet with the real TCP
+   peer address. Keep `office-ksc-events` if you want replay deduplication
+   against your existing imports.
+4. After saving the edited configuration under `/etc/rsyslog.d/`, validate
+   it and apply it:
+
+   ~~~bash
+   sudo rsyslogd -N1
+   sudo systemctl restart rsyslog
+   ~~~
+
+New records are archived under `/var/log/kaspersky/events-YYYY-MM-DD.log`
+using the **UTC date at receipt**. The event timestamp stored in PostgreSQL
+comes from the log itself. Each valid event is committed immediately and
+acknowledged after the commit. If PostgreSQL is unavailable, the rsyslog
+disk queue retries. Malformed records remain in the raw archive, with a
+diagnostic in `/var/log/kaspersky/endy-receiver.log`.
+
+To check the latest stored events:
+
+~~~bash
+psql -d endy_logs -c '
+SELECT occurred_at, endpoint_name, event_code, event_name
+FROM public.ksc_events
+ORDER BY id DESC LIMIT 10;
+'
+~~~
+
+The previous `events.log` file can be imported separately with the normal
+batch command if you want to backfill old events.
