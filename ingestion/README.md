@@ -176,6 +176,19 @@ with the year inferred relative to the current date. When CEF has neither
 a usable timestamp extension nor a syslog timestamp, PostgreSQL uses the
 ingestion time. Check `details->>'timestamp_source'` to see which was used.
 
+A physical archive line can contain multiple RouterOS records. Endy splits
+them at each priority-and-ISO-timestamp header for both archive import and
+live receive. A fragment before the first header is reported as rejected
+while complete records on the same line are still imported. DNS events
+expose query IDs, names, types, and responses where present. DHCP and
+bridge/STP messages expose fields such as transaction ID, option name,
+interface, and packet direction where present. Related messages remain
+separate rows.
+
+If updating an existing installation, rerun `bash ingestion/install-endy.sh`
+with the same database and prefix to update its importer before installing
+the parser below.
+
 Preview from a checkout without PostgreSQL:
 
 ```bash
