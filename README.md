@@ -23,3 +23,7 @@ See [Import system logs into PostgreSQL](ingestion/README.md).
 ## Log analysis and forwarding
 
 See [Analyze and forward collected events](analysis/README.md).
+
+## Browse PostgreSQL logs in a web browser
+
+See the [Endy Log Browser setup](browser/README.md).

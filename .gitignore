@@ -9,3 +9,5 @@
 # Log ingestion
 .venv/
 __pycache__/
+
+.browser-venv/

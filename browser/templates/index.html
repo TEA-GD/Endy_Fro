@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if selected %}{{ selected[1] }} · {% endif %}Endy Log Browser</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="{{ url_for('index') }}">Endy <span>Log Browser</span></a>
+    {% if database %}<span class="database">{{ database }} <span>Read only</span></span>{% endif %}
+  </header>
+  <div class="layout">
+    <aside>
+      <h2>Tables</h2>
+      <nav aria-label="Database tables">
+        {% for group in tables|groupby(0, case_sensitive=true) %}
+          <section class="schema">
+            <h3>{{ group.grouper }}</h3>
+            <ul>
+              {% for schema, table, oid in group.list %}
+                <li><a href="{{ url_for('index', schema=schema, table=table) }}"
+                  {% if selected and selected[2] == oid %}aria-current="page"{% endif %}>{{ table }}</a></li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% else %}
+          <p class="secondary">No tables available.</p>
+        {% endfor %}
+      </nav>
+    </aside>
+    <main>
+      {% if error %}
+        <h1>Database unavailable</h1>
+        <p role="alert">{{ error }}</p>
+        <a class="button" href="{{ url_for('index') }}">Retry</a>
+      {% elif selected %}
+        <div class="table-heading">
+          <div>
+            <p class="secondary">{{ selected[0] }}</p>
+            <h1>{{ selected[1] }}</h1>
+          </div>
+          <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page) }}">Refresh</a>
+        </div>
+        <div class="panel">
+          <div class="scroll" tabindex="0" role="region" aria-label="{{ selected[1] }} rows">
+            <table>
+              <thead><tr>
+                {% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}
+              </tr></thead>
+              <tbody>
+                {% for record in records %}
+                  <tr>{% for value in record %}
+                    <td>
+                      {% if value is none %}<span class="null">NULL</span>
+                      {% else %}{{ value|cell }}{% endif %}
+                    </td>
+                  {% endfor %}</tr>
+                {% else %}
+                  <tr><td class="empty" colspan="{{ columns|length or 1 }}">No rows on this page.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <nav class="pagination" aria-label="Row pages">
+            <span>{% if records %}Rows {{ first_row }}–{{ first_row + records|length - 1 }}{% else %}Page {{ page }}{% endif %}</span>
+            {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1) }}">Previous</a>{% endif %}
+            {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1) }}">Next</a>{% endif %}
+          </nav>
+        </div>
+      {% else %}
+        <h1>No readable tables</h1>
+        <p>Ask your administrator to grant the browser account access to the tables you need.</p>
+      {% endif %}
+    </main>
+  </div>
+</body>
+</html>
