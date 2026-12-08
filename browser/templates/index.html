@@ -10,6 +10,7 @@
   <header class="masthead">
     <a class="brand" href="{{ url_for('index') }}">Endy <span>Log Browser</span></a>
     {% if database %}<span class="database">{{ database }} <span>Read only</span></span>{% endif %}
+    <a class="button" href="{{ url_for('operations') }}">Operations</a>
   </header>
   <div class="layout">
     <aside>

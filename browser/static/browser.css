@@ -52,3 +52,16 @@ tr:nth-child(even) { background: #1a2535; }
   aside nav { max-height: 13rem; overflow: auto; }
   li a { padding-block: .55rem; }
 }
+.top-nav { display: flex; flex-wrap: wrap; gap: .6rem; }
+.operations { max-width: 86rem; margin: auto; }
+.operations section { margin-top: 2rem; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem; }
+.metrics > div, .service-list { background: var(--surface); border: 1px solid var(--line); border-radius: .55rem; }
+.metrics > div { display: grid; align-content: start; gap: .2rem; padding: .8rem; }
+.metrics span { color: var(--quiet); font-size: .875rem; }
+.metrics strong { font-size: 1.2rem; overflow-wrap: anywhere; }
+.service-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .6rem .8rem; }
+.service-list li + li { border-top: 1px solid var(--line); }
+.service-list li > .secondary { margin-left: auto; }
+.service-list a { text-decoration: underline; }
+button.button { background: var(--surface); color: inherit; font-family: inherit; cursor: pointer; }

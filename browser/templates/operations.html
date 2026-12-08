@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if live and not admin_page %}<meta http-equiv="refresh" content="10">{% endif %}
+  <title>Endy Operations</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Operations</span></a>
+    <nav class="top-nav" aria-label="Portal">
+      <a class="button" href="{{ url_for('index') }}">Browse tables</a>
+      {% if admin_configured and not admin_page %}
+        <a class="button" href="{{ url_for('admin_operations') }}">Service controls</a>
+      {% elif admin_page %}
+        <a class="button" href="{{ url_for('operations') }}">Monitoring</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="operations">
+    <div class="table-heading">
+      <div><p class="secondary">{{ host.hostname }}</p><h1>{{ 'Service controls' if admin_page else 'Operations' }}</h1></div>
+      {% if not admin_page %}
+        <a class="button" href="{{ url_for('operations', live='0' if live else '1') }}">{{ 'Pause live refresh' if live else 'Live refresh every 10s' }}</a>
+      {% endif %}
+    </div>
+    {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+    <div class="metrics">
+      <div><span>Uptime</span><strong>{{ host.uptime or 'Unavailable' }}</strong></div>
+      <div><span>Load average</span><strong>{{ host.load }}</strong></div>
+      <div><span>Memory used</span><strong>{{ host.memory ~ '%' if host.memory is not none else 'Unavailable' }}</strong></div>
+      <div><span>Disk used</span><strong>{{ host.disk ~ '%' if host.disk is not none else 'Unavailable' }}</strong></div>
+      <div><span>PostgreSQL</span><strong>{{ database.name if database else 'Unavailable' }}</strong>
+        {% if database %}<span>{{ database.size }} · {{ database.connections }} connections</span>{% endif %}</div>
+      <div><span>Forwarding backlog</span><strong>{% if database and database.backlog is not none %}{{ '10,000+' if database.backlog > 10000 else database.backlog }}{% else %}Unavailable{% endif %}</strong></div>
+    </div>
+    <section>
+      <h2>Services</h2>
+      <ul class="service-list">
+        {% for unit in monitored %}
+          {% set state = units.get(unit, {}) %}
+          <li><span>{{ unit }}</span><span class="secondary">{{ 'Not installed' if state.get('LoadState') == 'not-found' else state.get('ActiveState', 'Unavailable') }}</span>
+          {% if unit in restart_tokens %}
+            <form method="post" action="{{ url_for('restart', unit=unit) }}">
+              <input type="hidden" name="token" value="{{ restart_tokens[unit] }}">
+              <button class="button" type="submit" aria-label="Restart {{ unit }}">Restart</button>
+            </form>
+          {% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section>
+      <h2>Log collection</h2>
+      {% if database and database.datasets %}
+      <ul class="service-list">
+        {% for table, timestamp in database.datasets %}
+          <li><a href="{{ url_for('index', schema='public', table=table) }}">{{ table }}</a>
+            <span class="secondary">{{ timestamp or 'No events yet' }}</span></li>
+        {% endfor %}
+      </ul>
+      <h3>Recent events</h3>
+      <div class="panel scroll" tabindex="0" role="region" aria-label="Recent events">
+        <table>
+          <thead><tr><th>Time</th><th>Dataset</th><th>Source</th><th>Host</th><th>Message</th></tr></thead>
+          <tbody>
+            {% for table, timestamp, source, hostname, message in database.events %}
+            <tr><td>{{ timestamp }}</td><td>{{ table }}</td><td>{{ source }}</td><td>{{ hostname or '—' }}</td><td>{{ message or '—' }}</td></tr>
+            {% else %}<tr><td colspan="5">No events yet.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <p>{{ 'No readable Endy event tables.' if database else 'PostgreSQL is unavailable.' }}</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

@@ -75,3 +75,65 @@ Use a dedicated hostname and a certificate trusted by the users' browsers.
 Open `https://logs.example.internal/` and enter the configured web login.
 The browser sends database credentials only from the web server to
 PostgreSQL. HTTP Basic authentication requires HTTPS for remote access.
+
+## Monitor the server and collection
+
+Open **Operations** in the web portal or visit `/operations`. The dashboard
+shows the Endy host's uptime, load averages, memory and disk usage, systemd
+services, PostgreSQL database size and connections, and recent events from
+readable Endy tables. Select **Live refresh every 10s** to poll the dashboard.
+The dataset timestamps are the event times on the most recently inserted
+rows. The recent-events feed samples the latest ten rows from each readable
+Endy table. Set `BROWSER_MONITOR_PATH` to the path on the filesystem you
+want to monitor, for example `/var/log`.
+
+The forwarding backlog appears if the browser's PostgreSQL role has schema
+USAGE and SELECT on `endy_analysis.pending`. These privileges also let that
+role read the queued events. Keep them unset if users should only see logs
+from the published event tables.
+
+## Enable administrator restarts
+
+Monitoring works with the existing viewer login. To enable service controls,
+add the following settings to `/etc/endy-log-browser.env` and restart the
+portal. Use an individual administrator's username distinct from the viewer
+and a different password. Use HTTPS for remote access.
+
+```ini
+BROWSER_ADMIN_USERNAME=your-admin-login
+BROWSER_ADMIN_PASSWORD_HASH="paste-the-generated-hash-here"
+BROWSER_RESTART_UNITS="endy-analyzer.service"
+```
+
+Generate the hash on the server. The command prompts for the password.
+
+```sh
+/opt/endy-log-browser/.venv/bin/python -c 'from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass("Admin web password: ")))'
+sudoedit /etc/endy-log-browser.env
+```
+
+Use `sudo visudo -f /etc/sudoers.d/endy-log-browser` and add this exact
+command grant if the portal runs as `endy-web` and the analyzer unit exists:
+
+```sudoers
+endy-web ALL=(root) NOPASSWD: /usr/bin/systemctl restart endy-analyzer.service
+```
+
+For a collector installed as its own `endy-collector.service`, add that unit
+name to `BROWSER_RESTART_UNITS` and a separate exact sudo rule for
+`/usr/bin/systemctl restart endy-collector.service`. Keep these units, their
+executables, and their configuration outside the portal account's write
+permissions. Existing rsyslog-managed collectors appear through rsyslog
+status and database activity. Only separately installed Endy units have
+restart controls. The browser does not install those units itself.
+
+```sh
+sudo visudo -c
+sudo systemctl restart endy-log-browser
+sudo journalctl -u endy-log-browser -n 30 --no-pager
+```
+
+Open **Service controls** and sign in with the administrator account. If
+your browser reuses the viewer credentials, open `/operations/admin` in a
+private window. Each restart request and result is recorded in the portal
+service journal.

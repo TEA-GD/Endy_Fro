@@ -3,11 +3,15 @@
 import hmac
 import json
 import os
+import subprocess
 
 import psycopg
 from flask import Flask, Response, abort, render_template, request
 from psycopg import sql
+from itsdangerous import BadData, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash
+
+from operations import ENDY_UNITS, MONITORED_UNITS, database_status, host_status, restart_unit, service_status
 
 
 PAGE_SIZE = 50
@@ -40,18 +44,35 @@ def create_app():
     if not username or not password_hash:
         raise ValueError("Set BROWSER_USERNAME and BROWSER_PASSWORD_HASH")
 
+    admin = os.getenv("BROWSER_ADMIN_USERNAME")
+    admin_hash = os.getenv("BROWSER_ADMIN_PASSWORD_HASH")
+    enabled = set(os.getenv("BROWSER_RESTART_UNITS", "").split())
+    if bool(admin) != bool(admin_hash) or admin == username:
+        raise ValueError("Configure a separate admin username and password hash together")
+    if not enabled.issubset(ENDY_UNITS) or (enabled and not admin):
+        raise ValueError("Restart controls require an admin and allowlisted Endy service units")
+    tokens = URLSafeTimedSerializer(admin_hash, salt="endy-service-restart") if admin_hash else None
+
     @app.before_request
     def authenticate():
-        auth = request.authorization
-        if (
-            auth and auth.type == "basic"
-            and hmac.compare_digest((auth.username or "").encode(), username.encode())
-            and check_password_hash(password_hash, auth.password or "")
-        ):
+        if request.endpoint == "static":
             return None
+        auth = request.authorization
+        admin_route = request.endpoint in {"admin_operations", "restart"}
+        if auth and auth.type == "basic":
+            supplied_name = (auth.username or "").encode()
+            if admin and hmac.compare_digest(supplied_name, admin.encode()):
+                if check_password_hash(admin_hash, auth.password or ""):
+                    return None
+            if (
+                not admin_route and hmac.compare_digest(supplied_name, username.encode())
+                and check_password_hash(password_hash, auth.password or "")
+            ):
+                return None
+        realm = "Endy Operations Admin" if admin_route else "Endy Log Browser"
         return Response(
-            "Sign in to Endy Log Browser.", 401,
-            {"WWW-Authenticate": 'Basic realm="Endy Log Browser", charset="UTF-8"'},
+            "Sign in to Endy.", 401,
+            {"WWW-Authenticate": f'Basic realm="{realm}", charset="UTF-8"'},
         )
 
     @app.after_request
@@ -115,6 +136,58 @@ def create_app():
             first_row=(page - 1) * PAGE_SIZE + 1,
             has_next=len(records) > PAGE_SIZE, error=None,
         )
+
+    def dashboard(admin_page=False, notice=None, status=200):
+        try:
+            database = database_status(database_url)
+        except psycopg.Error as error:
+            app.logger.warning("Operations database request failed (%s)",
+                               error.sqlstate or type(error).__name__)
+            database = None
+        units = service_status()
+        restart_tokens = {
+            unit: tokens.dumps(unit) for unit in enabled
+            if admin_page and units.get(unit, {}).get("LoadState") == "loaded"
+        }
+        return render_template(
+            "operations.html", host=host_status(), database=database,
+            units=units, monitored=MONITORED_UNITS, restart_tokens=restart_tokens,
+            admin_configured=bool(admin), admin_page=admin_page, notice=notice,
+            live=request.args.get("live") == "1",
+        ), status
+
+    @app.get("/operations")
+    def operations():
+        return dashboard()
+
+    @app.get("/operations/admin")
+    def admin_operations():
+        return dashboard(admin_page=True)
+
+    @app.post("/operations/admin/restart/<unit>")
+    def restart(unit):
+        if unit not in enabled:
+            abort(404)
+        try:
+            requested_unit = tokens.loads(request.form.get("token", ""), max_age=300)
+        except BadData:
+            abort(403)
+        if unit != requested_unit:
+            abort(403)
+        if service_status().get(unit, {}).get("LoadState") != "loaded":
+            return dashboard(True, f"{unit} is unavailable.", 409)
+        app.logger.warning("Endy restart requested by %r for %s", admin, unit)
+        try:
+            result = restart_unit(unit)
+        except OSError:
+            result = None
+        except subprocess.TimeoutExpired:
+            app.logger.warning("Endy restart for %s timed out", unit)
+            return dashboard(True, f"Restart result unknown for {unit}. Check service status.", 504)
+        app.logger.warning("Endy restart for %s returned %s", unit, result)
+        if result == 0:
+            return dashboard(True, f"Restarted {unit}.")
+        return dashboard(True, f"Could not restart {unit}. Check the service journal and sudo rule.", 502)
 
     @app.errorhandler(psycopg.Error)
     def database_error(error):
