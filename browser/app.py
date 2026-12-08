@@ -4,13 +4,16 @@ import hmac
 import json
 import os
 import subprocess
+import sqlite3
+from datetime import datetime, timezone
 
 import psycopg
-from flask import Flask, Response, abort, render_template, request
+from flask import Flask, Response, abort, redirect, render_template, request, url_for
 from psycopg import sql
 from itsdangerous import BadData, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash
 
+from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, host_status, restart_unit, service_status
 
 
@@ -47,6 +50,7 @@ def create_app():
     admin = os.getenv("BROWSER_ADMIN_USERNAME")
     admin_hash = os.getenv("BROWSER_ADMIN_PASSWORD_HASH")
     enabled = set(os.getenv("BROWSER_RESTART_UNITS", "").split())
+    parser_state = os.getenv("BROWSER_PARSER_STATE")
     if bool(admin) != bool(admin_hash) or admin == username:
         raise ValueError("Configure a separate admin username and password hash together")
     if not enabled.issubset(ENDY_UNITS) or (enabled and not admin):
@@ -58,7 +62,7 @@ def create_app():
         if request.endpoint == "static":
             return None
         auth = request.authorization
-        admin_route = request.endpoint in {"admin_operations", "restart"}
+        admin_route = request.endpoint in {"admin_operations", "restart", "update_schedule"}
         if auth and auth.type == "basic":
             supplied_name = (auth.username or "").encode()
             if admin and hmac.compare_digest(supplied_name, admin.encode()):
@@ -149,11 +153,30 @@ def create_app():
             unit: tokens.dumps(unit) for unit in enabled
             if admin_page and units.get(unit, {}).get("LoadState") == "loaded"
         }
+        schedules = []
+        schedule_unavailable = False
+        if parser_state:
+            try:
+                with schedule_db(parser_state) as state:
+                    for row in state.execute("SELECT * FROM schedules ORDER BY module"):
+                        if row["module"] not in PARSERS:
+                            continue
+                        schedule = dict(row)
+                        if row["finished"]:
+                            schedule["finished"] = datetime.fromtimestamp(row["finished"], timezone.utc)
+                        if admin_page:
+                            schedule["token"] = tokens.dumps(["schedule", row["module"]])
+                        schedules.append(schedule)
+            except (sqlite3.Error, OverflowError, ValueError):
+                schedule_unavailable = True
+                app.logger.warning("Parser schedule state unavailable")
         return render_template(
             "operations.html", host=host_status(), database=database,
             units=units, monitored=MONITORED_UNITS, restart_tokens=restart_tokens,
             admin_configured=bool(admin), admin_page=admin_page, notice=notice,
             live=request.args.get("live") == "1",
+            schedules=schedules, parser_labels=PARSERS, intervals=INTERVALS,
+            schedule_unavailable=schedule_unavailable,
         ), status
 
     @app.get("/operations")
@@ -163,6 +186,41 @@ def create_app():
     @app.get("/operations/admin")
     def admin_operations():
         return dashboard(admin_page=True)
+
+    @app.post("/operations/admin/schedules/<module>")
+    def update_schedule(module):
+        if not parser_state or module not in PARSERS:
+            abort(404)
+        try:
+            action_token = tokens.loads(request.form.get("token", ""), max_age=300)
+        except BadData:
+            abort(403)
+        if action_token != ["schedule", module]:
+            abort(403)
+        action = request.form.get("action")
+        try:
+            with schedule_db(parser_state) as state:
+                if action == "run":
+                    result = state.execute("""
+                        UPDATE schedules SET requested = requested + 1 WHERE module = ?
+                    """, (module,))
+                elif action == "save":
+                    try:
+                        minutes = int(request.form.get("minutes", ""))
+                    except ValueError:
+                        abort(400)
+                    if minutes not in INTERVALS:
+                        abort(400)
+                    result = state.execute("UPDATE schedules SET minutes = ? WHERE module = ?",
+                                           (minutes, module))
+                else:
+                    abort(400)
+                if result.rowcount != 1:
+                    abort(404)
+        except sqlite3.Error:
+            return dashboard(True, "Could not save the parser schedule.", 503)
+        app.logger.warning("Parser schedule action %s by %r for %s", action, admin, module)
+        return redirect(url_for("admin_operations"), code=303)
 
     @app.post("/operations/admin/restart/<unit>")
     def restart(unit):

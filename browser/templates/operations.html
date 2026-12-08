@@ -13,7 +13,7 @@
     <nav class="top-nav" aria-label="Portal">
       <a class="button" href="{{ url_for('index') }}">Browse tables</a>
       {% if admin_configured and not admin_page %}
-        <a class="button" href="{{ url_for('admin_operations') }}">Service controls</a>
+        <a class="button" href="{{ url_for('admin_operations') }}">Admin options</a>
       {% elif admin_page %}
         <a class="button" href="{{ url_for('operations') }}">Monitoring</a>
       {% endif %}
@@ -21,7 +21,7 @@
   </header>
   <main class="operations">
     <div class="table-heading">
-      <div><p class="secondary">{{ host.hostname }}</p><h1>{{ 'Service controls' if admin_page else 'Operations' }}</h1></div>
+      <div><p class="secondary">{{ host.hostname }}</p><h1>{{ 'Admin options' if admin_page else 'Operations' }}</h1></div>
       {% if not admin_page %}
         <a class="button" href="{{ url_for('operations', live='0' if live else '1') }}">{{ 'Pause live refresh' if live else 'Live refresh every 10s' }}</a>
       {% endif %}
@@ -51,6 +51,40 @@
         {% endfor %}
       </ul>
     </section>
+    {% if schedules or schedule_unavailable %}
+    <section>
+      <h2>Parser schedules</h2>
+      {% if schedule_unavailable %}<p>Schedule status is unavailable. Check the parser worker.</p>{% endif %}
+      <ul class="service-list">
+        {% for entry in schedules %}
+          <li>
+            <div>
+              <strong>{{ parser_labels[entry.module] }}</strong>
+              <p class="secondary">
+                {{ entry.status or 'Never run' }}{% if entry.finished %} · {{ entry.finished }}{% endif %}
+                {% if entry.requested > entry.handled %} · Run requested{% endif %}
+              </p>
+            </div>
+            {% if admin_page %}
+              <form class="parser-controls" method="post" action="{{ url_for('update_schedule', module=entry.module) }}">
+                <input type="hidden" name="token" value="{{ entry.token }}">
+                <label for="interval-{{ entry.module }}">Interval</label>
+                <select id="interval-{{ entry.module }}" name="minutes">
+                  {% for minutes in intervals %}<option value="{{ minutes }}"{% if entry.minutes == minutes %} selected{% endif %}>
+                    {{ 'Off' if minutes == 0 else ('Every ' ~ minutes ~ ' min') }}
+                  </option>{% endfor %}
+                </select>
+                <button class="button" type="submit" name="action" value="save">Save</button>
+                <button class="button" type="submit" name="action" value="run">Get new</button>
+              </form>
+            {% else %}
+              <span class="secondary">{{ ('Every ' ~ entry.minutes ~ ' min') if entry.minutes else 'Schedule off' }}</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
     <section>
       <h2>Log collection</h2>
       {% if database and database.datasets %}

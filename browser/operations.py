@@ -11,7 +11,10 @@ from psycopg import sql
 
 
 ENDY_UNITS = ("endy-collector.service", "endy-analyzer.service")
-MONITORED_UNITS = (*ENDY_UNITS, "endy-log-browser.service", "rsyslog.service", "postgresql.service")
+MONITORED_UNITS = (
+    *ENDY_UNITS, "endy-parser-worker.service", "endy-log-browser.service",
+    "rsyslog.service", "postgresql.service",
+)
 DATASETS = ("2FA", "ksc_events", "mikrotik_events")
 
 

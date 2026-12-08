@@ -137,3 +137,87 @@ Open **Service controls** and sign in with the administrator account. If
 your browser reuses the viewer credentials, open `/operations/admin` in a
 private window. Each restart request and result is recorded in the portal
 service journal.
+
+## Schedule parser imports from the portal
+
+The **Admin options → Parser schedules** section provides an interval and
+a **Get new** button for each configured parser. Schedules start off.
+A worker checks for requests every five seconds and runs one import at a
+time. Intervals run from the completion of the previous import. The first
+run reads the existing archive. Subsequent runs resume from the last
+committed complete line, using the original Endy deduplication keys on
+retries. A trailing line without a newline is picked up after the newline
+arrives. Keep rotated archives available until the worker has read them.
+
+On the Endy server, create a shared state directory. The example assumes
+the portal runs as `endy-web`, and the existing Endy collector and writer run
+as `endy`. Replace `endy` with your actual Endy Linux account.
+
+```sh
+getent group endy-schedule >/dev/null || sudo groupadd --system endy-schedule
+sudo install -d -o endy -g endy-schedule -m 2770 /var/lib/endy-parser
+```
+
+Create `/etc/endy-parser-sources.json` as root, including only parsers whose
+database table is initialized. Use the same source names as the current
+imports or live receivers. The paths are absolute file names or glob
+patterns for uncompressed archives. For example:
+
+```json
+{
+  "KSCeventsparser": {"source": "office-ksc-events", "path": "/var/log/kaspersky/events-*.log"},
+  "mikrotik": {"source": "office-mikrotik", "path": "/var/log/Microti/events.log"}
+}
+```
+
+The worker account needs read access to the source files and write access to
+their PostgreSQL tables. The example below uses a local peer-authenticated
+database with an existing PostgreSQL role matching the Linux account.
+For another database connection, put the existing writer's
+`LOG_DATABASE_URL` into a protected systemd `EnvironmentFile` instead of
+the example `Environment` line.
+
+```sh
+sudo tee /etc/systemd/system/endy-parser-worker.service >/dev/null <<'UNIT'
+[Unit]
+Description=Endy scheduled parser imports
+After=network-online.target postgresql.service
+
+[Service]
+User=endy
+SupplementaryGroups=endy-schedule
+UMask=0007
+Environment="LOG_DATABASE_URL=dbname=endy_logs"
+ExecStart=/opt/endy-log-browser/.venv/bin/python /opt/endy-log-browser/browser/parser_worker.py --config /etc/endy-parser-sources.json --state /var/lib/endy-parser/schedules.db
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now endy-parser-worker.service
+sudo systemctl status endy-parser-worker --no-pager
+```
+
+Add `BROWSER_PARSER_STATE=/var/lib/endy-parser/schedules.db` to
+`/etc/endy-log-browser.env`. Give the portal service access to the shared
+state through a systemd drop-in. Its database connection remains read-only.
+
+```sh
+sudo mkdir -p /etc/systemd/system/endy-log-browser.service.d
+sudo tee /etc/systemd/system/endy-log-browser.service.d/parser-schedules.conf >/dev/null <<'UNIT'
+[Service]
+SupplementaryGroups=endy-schedule
+UMask=0007
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl restart endy-log-browser
+```
+
+Open **Admin options**, save an interval or click **Get new**, then refresh
+to see the outcome. Check worker diagnostics with
+`sudo journalctl -u endy-parser-worker -n 40 --no-pager`. If a live receiver
+already imports the same archives, set the schedule to **Off** for that
+source unless you want scheduled replay. A scheduled run using the same
+source name will deduplicate existing records.

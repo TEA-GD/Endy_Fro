@@ -65,3 +65,5 @@ tr:nth-child(even) { background: #1a2535; }
 .service-list li > .secondary { margin-left: auto; }
 .service-list a { text-decoration: underline; }
 button.button { background: var(--surface); color: inherit; font-family: inherit; cursor: pointer; }
+.parser-controls { margin-left: auto; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.parser-controls select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: .45rem; padding: .35rem; }
