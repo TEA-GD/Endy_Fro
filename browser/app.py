@@ -18,7 +18,7 @@ from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
 from parser_schedules import INTERVALS, PARSERS, schedule_db
-from operations import ENDY_UNITS, MONITORED_UNITS, database_status, host_status, restart_unit, service_status
+from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
 
 PAGE_SIZE = 50
@@ -141,6 +141,7 @@ def create_app():
         return response
 
     app.add_template_filter(format_cell, "cell")
+    app.add_template_filter(format_bytes, "disk_size")
 
     @app.get("/")
     def index():
@@ -282,7 +283,7 @@ def create_app():
                 schedule_unavailable = True
                 app.logger.warning("Parser schedule state unavailable")
         return render_template(
-            "operations.html", host=host_status(), database=database,
+            "operations.html", host=host_status(), database=database, folders=folder_sizes(),
             units=units, monitored=MONITORED_UNITS, restart_tokens=restart_tokens,
             admin_configured=bool(admin), admin_page=admin_page, notice=notice,
             live=request.args.get("live") == "1",

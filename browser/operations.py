@@ -1,10 +1,12 @@
 """Host and collection monitoring for the Endy portal."""
 
+from functools import lru_cache
 import os
 from pathlib import Path
 import shutil
 import socket
 import subprocess
+from time import monotonic
 
 import psycopg
 from psycopg import sql
@@ -16,6 +18,7 @@ MONITORED_UNITS = (
     "rsyslog.service", "postgresql.service",
 )
 DATASETS = ("2FA", "ksc_events", "mikrotik_events")
+DEFAULT_LOG_FOLDERS = ("/var/log/kaspersky", "/var/log/Microti", "/var/log/mf2")
 
 
 def host_status():
@@ -44,6 +47,47 @@ def host_status():
     }
 
 
+def folder_sizes():
+    configured = os.getenv("BROWSER_LOG_FOLDERS")
+    paths = DEFAULT_LOG_FOLDERS if configured is None else configured.split(os.pathsep)
+    paths = tuple(dict.fromkeys(path for path in paths if Path(path).is_absolute()))
+    return measure_folders(paths, int(monotonic() // 60))
+
+
+@lru_cache(maxsize=4)
+def measure_folders(paths, minute):
+    # Share a short budget across the scans, even with a custom list of paths.
+    deadline = monotonic() + 2
+    folders = []
+    for path in paths:
+        size = None
+        remaining = deadline - monotonic()
+        if remaining > 0:
+            try:
+                if Path(path).is_dir():
+                    result = subprocess.run(
+                        ["/usr/bin/du", "--summarize", "--block-size=1", "--one-file-system",
+                         "--dereference-args", "--null", "--", path],
+                        capture_output=True, timeout=remaining, check=False,
+                    )
+                    if result.returncode == 0:
+                        size = int(result.stdout.split(b"\t", 1)[0])
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                pass
+        folders.append((path, size))
+    return tuple(folders)
+
+
+def format_bytes(size):
+    if size is None:
+        return "Unavailable"
+    value = size
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{value} B"
+        value /= 1024
+
+
 def service_status():
     try:
         result = subprocess.run(
@@ -69,6 +113,17 @@ def database_status(url):
             SELECT current_database(), pg_size_pretty(pg_database_size(current_database())),
                    (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database())
         """).fetchone()
+        table_sizes = connection.execute("""
+            SELECT schemaname, relname, pg_size_pretty(bytes)
+            FROM (
+                SELECT schemaname, relname, pg_total_relation_size(relid) AS bytes
+                FROM pg_stat_user_tables
+                WHERE has_schema_privilege(schemaname, 'USAGE')
+                  AND has_table_privilege(relid, 'SELECT')
+            ) AS sizes
+            ORDER BY bytes DESC, schemaname, relname
+            LIMIT 10
+        """).fetchall()
         events = []
         datasets = []
         for table in DATASETS:
@@ -102,7 +157,8 @@ def database_status(url):
             """).fetchone()[0]
 
     return {"name": name, "size": size, "connections": connections,
-            "datasets": datasets, "events": events[:20], "backlog": backlog}
+            "datasets": datasets, "events": events[:20], "backlog": backlog,
+            "table_sizes": table_sizes}
 
 
 def restart_unit(unit):

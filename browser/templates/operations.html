@@ -33,9 +33,30 @@
       <div><span>Memory used</span><strong>{{ host.memory ~ '%' if host.memory is not none else 'Unavailable' }}</strong></div>
       <div><span>Disk used</span><strong>{{ host.disk ~ '%' if host.disk is not none else 'Unavailable' }}</strong></div>
       <div><span>PostgreSQL</span><strong>{{ database.name if database else 'Unavailable' }}</strong>
-        {% if database %}<span>{{ database.size }} · {{ database.connections }} connections</span>{% endif %}</div>
+        {% if database %}<span>{{ database.connections }} connections</span>{% endif %}</div>
       <div><span>Forwarding backlog</span><strong>{% if database and database.backlog is not none %}{{ '10,000+' if database.backlog > 10000 else database.backlog }}{% else %}Unavailable{% endif %}</strong></div>
     </div>
+    <section>
+      <h2>Storage</h2>
+      <ul class="service-list storage-list">
+        <li><span>PostgreSQL database{% if database %} · {{ database.name }}{% endif %}</span>
+          <strong>{{ database.size if database else 'Unavailable' }}</strong></li>
+        {% for path, size in folders %}
+          <li><code>{{ path }}</code><strong>{{ size|disk_size }}</strong></li>
+        {% endfor %}
+      </ul>
+      {% if database and database.table_sizes %}
+        <details class="storage-tables">
+          <summary>Largest readable tables</summary>
+          <ul class="service-list storage-list">
+            {% for schema, table, size in database.table_sizes %}
+              <li><a href="{{ url_for('index', schema=schema, table=table) }}">{{ schema }}.{{ table }}</a>
+                <strong>{{ size }}</strong></li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+    </section>
     <section>
       <h2>Services</h2>
       <ul class="service-list">

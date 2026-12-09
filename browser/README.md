@@ -104,6 +104,25 @@ USAGE and SELECT on `endy_analysis.pending`. These privileges also let that
 role read the queued events. Keep them unset if users should only see logs
 from the published event tables.
 
+### View storage usage
+
+The **Storage** section shows the size of the connected PostgreSQL database,
+its largest readable tables (including indexes), and the disk blocks used by
+the local log folders. The defaults are `/var/log/kaspersky`,
+`/var/log/Microti`, and `/var/log/mf2`. To override them, set
+`BROWSER_LOG_FOLDERS` to a colon-separated list of absolute paths in the
+portal's systemd environment file and restart the portal.
+
+Folder measurements are cached for up to about a minute per portal worker.
+A missing, inaccessible, or too-slow folder shows **Unavailable**. The
+portal service account needs permission to list and traverse the directories
+to measure them. It only measures disk usage. On an ACL-capable filesystem,
+grant directory access as needed, for example:
+
+```sh
+sudo setfacl -m u:endy-web:r-x /var/log/kaspersky /var/log/Microti /var/log/mf2
+```
+
 ## Enable administrator restarts
 
 Monitoring works with the existing viewer login. To enable service controls,

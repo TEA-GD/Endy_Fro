@@ -89,3 +89,8 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
   border-radius: .35rem; background: var(--surface); color: inherit; font: inherit;
 }
 .log-period input:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+
+.storage-list li { justify-content: space-between; }
+.storage-list code { overflow-wrap: anywhere; }
+.storage-tables { margin-top: .8rem; }
+.storage-tables summary { cursor: pointer; margin-bottom: .55rem; }
