@@ -2,7 +2,7 @@
 
 The Endy-mode Watcher Agent sends the Listener connection events, endpoint
 snapshots, and process and network metadata to PostgreSQL. It uses TLS and
-a separate token or a dedicated source IPv4 address for each endpoint. Events stay in the agent's disk spool
+a token, a dedicated source IPv4 address, or a client certificate for each endpoint. Events stay in the agent's disk spool
 until Endy acknowledges a committed insert. Replayed event IDs are
 deduplicated per agent. The optional mail attachment bridge remains
 disabled unless explicitly configured in the agent.
@@ -102,8 +102,7 @@ For endpoints with stable, dedicated IPv4 addresses, save an
 Use the endpoint's source IP as seen by the Endy server. Each agent ID needs
 a distinct IPv4 address. Endy checks the TCP peer address and the claimed
 agent ID together. This mode trusts the network's IP assignment, so restrict
-TCP 7443 to your managed endpoints. Keep token mode for agents with changing
-addresses or endpoints that share a NAT address.
+TCP 7443 to your managed endpoints. For changing addresses or shared NAT, use certificate or token mode.
 
 In the receiver command or service `ExecStart`, replace
 `--agents /etc/endy-agent/agents.json` with
@@ -118,6 +117,46 @@ sudo systemctl restart endy-agent-receiver
 On the endpoint, set `endy_tls` to `true` and remove `endy_token` from the
 agent config. Use the existing agent ID and spool path. The endpoint still
 validates the Endy certificate.
+
+## Token-free mode for dynamic IPs
+
+Use mutual TLS when endpoint addresses change. The agent keeps its stable
+`agent_id` and presents a client certificate. Endy verifies that the client
+certificate chains to your configured CA and that the certificate's SHA-256
+fingerprint matches the entry for that agent ID. The connection can come from
+a different IP after a DHCP lease change.
+
+Issue a distinct client certificate to each managed endpoint with the
+**Client Authentication** extended key usage. If you use your internal CA,
+export its public CA chain as PEM and keep the client private key on the
+endpoint. Keep the server's existing TLS certificate and key. Obtain the
+public client certificate's SHA-256 fingerprint:
+
+```sh
+openssl x509 -in office-pc01-client.pem -noout -fingerprint -sha256
+```
+
+In `/etc/endy-agent/agent-certs.json`, map the agent ID to the fingerprint
+shown after `=`. Colons and either letter case are accepted.
+
+```json
+{
+  "office-pc01": "PASTE_THE_CLIENT_CERTIFICATE_SHA256_FINGERPRINT"
+}
+```
+
+In the receiver's `ExecStart`, replace its current `--agents` or
+`--agent-ips` option and file path with:
+
+```text
+--agent-certs /etc/endy-agent/agent-certs.json --client-ca /etc/endy-agent/client-ca.pem
+```
+
+Make sure the service account can read both files, then run
+`sudo systemctl daemon-reload && sudo systemctl restart endy-agent-receiver`.
+The endpoint still validates the server certificate. When replacing or
+revoking an endpoint certificate, update or remove its fingerprint and
+restart the receiver.
 
 ## Install the endpoint agent
 

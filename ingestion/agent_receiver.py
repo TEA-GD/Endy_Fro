@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime
+import hashlib
 import hmac
 from ipaddress import IPv4Address
 import json
@@ -95,7 +96,7 @@ class EventReceiver(socketserver.BaseRequestHandler):
                         if not isinstance(envelope, dict):
                             raise ValueError("invalid envelope")
                         if index == 0:
-                            agent = self.authenticate(envelope)
+                            agent = self.authenticate(envelope, transport)
                         record = normalize_event(envelope.get("event"), agent)
                         if connection is None:
                             connection = psycopg.connect(self.server.database, autocommit=True, connect_timeout=5)
@@ -112,14 +113,18 @@ class EventReceiver(socketserver.BaseRequestHandler):
             if connection is not None:
                 connection.close()
 
-    def authenticate(self, envelope):
+    def authenticate(self, envelope, transport):
         agent = envelope.get("endy_agent")
         expected = self.server.agents.get(agent) if isinstance(agent, str) else None
         if not expected:
             raise ValueError("authentication failed")
-        if self.server.address_auth:
+        if self.server.auth_mode == "address":
             if self.client_address[0] != expected:
                 raise ValueError("agent source IP is not allowed")
+        elif self.server.auth_mode == "certificate":
+            certificate = transport.getpeercert(binary_form=True)
+            if not certificate or not hmac.compare_digest(hashlib.sha256(certificate).hexdigest(), expected):
+                raise ValueError("client certificate does not match the configured agent")
         else:
             token = envelope.get("endy_token")
             if not isinstance(token, str) or not TOKEN.fullmatch(token):
@@ -132,10 +137,10 @@ class EventReceiver(socketserver.BaseRequestHandler):
 class AgentServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
 
-    def __init__(self, address, tls, agents, database, max_clients, *, address_auth=False):
+    def __init__(self, address, tls, agents, database, max_clients, *, auth_mode="token"):
         self.tls = tls
         self.agents = agents
-        self.address_auth = address_auth
+        self.auth_mode = auth_mode
         self.database = database
         self.slots = BoundedSemaphore(max_clients)
         super().__init__(address, EventReceiver)
@@ -157,22 +162,26 @@ class AgentServer(socketserver.ThreadingTCPServer):
             self.slots.release()
 
 
-def load_agents(path, address_auth):
+def load_agents(path, auth_mode):
     agents = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(agents, dict) or not agents or any(
         not AGENT_ID.fullmatch(agent) or not isinstance(value, str)
         for agent, value in agents.items()
     ):
         raise ValueError("invalid agent configuration")
-    if address_auth:
+    if auth_mode == "address":
         try:
             agents = {agent: str(IPv4Address(value)) for agent, value in agents.items()}
         except ValueError:
             raise ValueError("each agent must have a valid IPv4 address") from None
+    elif auth_mode == "certificate":
+        agents = {agent: fingerprint.replace(":", "").lower() for agent, fingerprint in agents.items()}
+        if any(not TOKEN.fullmatch(fingerprint) for fingerprint in agents.values()):
+            raise ValueError("each agent must have a valid SHA-256 certificate fingerprint")
     elif any(not TOKEN.fullmatch(token) for token in agents.values()):
         raise ValueError("each agent must have a 64-character hex token")
     if len(set(agents.values())) != len(agents):
-        raise ValueError("each agent needs its own source IP or token")
+        raise ValueError("each agent needs its own credential or source IP")
     return agents
 
 
@@ -185,6 +194,8 @@ def main():
     auth = parser.add_mutually_exclusive_group(required=True)
     auth.add_argument("--agents", type=Path, help="JSON object mapping agent IDs to tokens")
     auth.add_argument("--agent-ips", type=Path, help="JSON object mapping agent IDs to dedicated source IPv4 addresses")
+    auth.add_argument("--agent-certs", type=Path, help="JSON object mapping agent IDs to SHA-256 certificate fingerprints")
+    parser.add_argument("--client-ca", help="PEM CA certificate for client certificates (required with --agent-certs)")
     parser.add_argument("--max-clients", type=int, default=16)
     args = parser.parse_args()
     database = os.getenv("LOG_DATABASE_URL")
@@ -192,15 +203,24 @@ def main():
         parser.error("Set LOG_DATABASE_URL to the agent database writer connection")
     if not 1 <= args.port <= 65535 or args.max_clients < 1:
         parser.error("Invalid port or max-clients")
+    if bool(args.client_ca) != bool(args.agent_certs):
+        parser.error("--agent-certs and --client-ca must be used together")
     try:
-        address_auth = args.agent_ips is not None
-        agents = load_agents(args.agent_ips if address_auth else args.agents, address_auth)
+        auth_mode, path = next(
+            (mode, path) for mode, path in (
+                ("token", args.agents), ("address", args.agent_ips), ("certificate", args.agent_certs),
+            ) if path is not None
+        )
+        agents = load_agents(path, auth_mode)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(args.cert, args.key)
+        if args.client_ca:
+            tls.load_verify_locations(cafile=args.client_ca)
+            tls.verify_mode = ssl.CERT_REQUIRED
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
         with AgentServer((args.host, args.port), tls, agents, database, args.max_clients,
-                         address_auth=address_auth) as server:
+                         auth_mode=auth_mode) as server:
             logging.info("Endy agent receiver listening on %s:%s", *server.server_address)
             server.serve_forever()
     except (OSError, ValueError) as error:
