@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime
 import hmac
+from ipaddress import IPv4Address
 import json
 import logging
 import os
@@ -112,21 +113,29 @@ class EventReceiver(socketserver.BaseRequestHandler):
                 connection.close()
 
     def authenticate(self, envelope):
-        agent, token = envelope.get("endy_agent"), envelope.get("endy_token")
+        agent = envelope.get("endy_agent")
         expected = self.server.agents.get(agent) if isinstance(agent, str) else None
-        if not expected or not isinstance(token, str) or not TOKEN.fullmatch(token):
+        if not expected:
             raise ValueError("authentication failed")
-        if not hmac.compare_digest(token, expected):
-            raise ValueError("authentication failed")
+        if self.server.address_auth:
+            if self.client_address[0] != expected:
+                raise ValueError("agent source IP is not allowed")
+        else:
+            token = envelope.get("endy_token")
+            if not isinstance(token, str) or not TOKEN.fullmatch(token):
+                raise ValueError("authentication failed")
+            if not hmac.compare_digest(token, expected):
+                raise ValueError("authentication failed")
         return agent
 
 
 class AgentServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
 
-    def __init__(self, address, tls, agents, database, max_clients):
+    def __init__(self, address, tls, agents, database, max_clients, *, address_auth=False):
         self.tls = tls
         self.agents = agents
+        self.address_auth = address_auth
         self.database = database
         self.slots = BoundedSemaphore(max_clients)
         super().__init__(address, EventReceiver)
@@ -148,13 +157,34 @@ class AgentServer(socketserver.ThreadingTCPServer):
             self.slots.release()
 
 
+def load_agents(path, address_auth):
+    agents = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(agents, dict) or not agents or any(
+        not AGENT_ID.fullmatch(agent) or not isinstance(value, str)
+        for agent, value in agents.items()
+    ):
+        raise ValueError("invalid agent configuration")
+    if address_auth:
+        try:
+            agents = {agent: str(IPv4Address(value)) for agent, value in agents.items()}
+        except ValueError:
+            raise ValueError("each agent must have a valid IPv4 address") from None
+    elif any(not TOKEN.fullmatch(token) for token in agents.values()):
+        raise ValueError("each agent must have a 64-character hex token")
+    if len(set(agents.values())) != len(agents):
+        raise ValueError("each agent needs its own source IP or token")
+    return agents
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1", help="IPv4 bind address")
     parser.add_argument("--port", type=int, default=7443)
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
-    parser.add_argument("--agents", required=True, type=Path, help="JSON object mapping agent IDs to tokens")
+    auth = parser.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--agents", type=Path, help="JSON object mapping agent IDs to tokens")
+    auth.add_argument("--agent-ips", type=Path, help="JSON object mapping agent IDs to dedicated source IPv4 addresses")
     parser.add_argument("--max-clients", type=int, default=16)
     args = parser.parse_args()
     database = os.getenv("LOG_DATABASE_URL")
@@ -163,18 +193,14 @@ def main():
     if not 1 <= args.port <= 65535 or args.max_clients < 1:
         parser.error("Invalid port or max-clients")
     try:
-        agents = json.loads(args.agents.read_text(encoding="utf-8"))
-        if not isinstance(agents, dict) or not agents or any(
-            not AGENT_ID.fullmatch(agent) or not isinstance(token, str) or not TOKEN.fullmatch(token)
-            for agent, token in agents.items()
-        ) or len(set(agents.values())) != len(agents):
-            raise ValueError("invalid agent configuration")
-
+        address_auth = args.agent_ips is not None
+        agents = load_agents(args.agent_ips if address_auth else args.agents, address_auth)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(args.cert, args.key)
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-        with AgentServer((args.host, args.port), tls, agents, database, args.max_clients) as server:
+        with AgentServer((args.host, args.port), tls, agents, database, args.max_clients,
+                         address_auth=address_auth) as server:
             logging.info("Endy agent receiver listening on %s:%s", *server.server_address)
             server.serve_forever()
     except (OSError, ValueError) as error:

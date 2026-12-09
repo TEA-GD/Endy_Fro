@@ -2,7 +2,7 @@
 
 The Endy-mode Watcher Agent sends the Listener connection events, endpoint
 snapshots, and process and network metadata to PostgreSQL. It uses TLS and
-a separate token for each endpoint. Events stay in the agent's disk spool
+a separate token or a dedicated source IPv4 address for each endpoint. Events stay in the agent's disk spool
 until Endy acknowledges a committed insert. Replayed event IDs are
 deduplicated per agent. The optional mail attachment bridge remains
 disabled unless explicitly configured in the agent.
@@ -88,11 +88,42 @@ sudo journalctl -u endy-agent-receiver -n 30 --no-pager
 
 Restart the receiver after changing tokens.
 
+## Token-free mode on a trusted LAN or VPN
+
+For endpoints with stable, dedicated IPv4 addresses, save an
+`/etc/endy-agent/agent-ips.json` file such as:
+
+```json
+{
+  "office-pc01": "10.11.11.10"
+}
+```
+
+Use the endpoint's source IP as seen by the Endy server. Each agent ID needs
+a distinct IPv4 address. Endy checks the TCP peer address and the claimed
+agent ID together. This mode trusts the network's IP assignment, so restrict
+TCP 7443 to your managed endpoints. Keep token mode for agents with changing
+addresses or endpoints that share a NAT address.
+
+In the receiver command or service `ExecStart`, replace
+`--agents /etc/endy-agent/agents.json` with
+`--agent-ips /etc/endy-agent/agent-ips.json`. Keep the certificate and key
+options. After editing the systemd unit, run:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl restart endy-agent-receiver
+```
+
+On the endpoint, set `endy_tls` to `true` and remove `endy_token` from the
+agent config. Use the existing agent ID and spool path. The endpoint still
+validates the Endy certificate.
+
 ## Install the endpoint agent
 
 Use the [Listener `endy-agent` branch](https://github.com/TEA-GD/Listener/tree/endy-agent/Agent).
 Its documentation covers building the Windows installer or Linux agent with
-.NET 10 and adding the Endy host, port, and token to `agent.json`. Keep the
+.NET 10 and adding the Endy host, port, and authentication settings to `agent.json`. Keep the
 existing agent ID if you are migrating its pending spool.
 
 ## Verify delivery
