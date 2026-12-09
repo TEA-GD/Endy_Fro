@@ -113,7 +113,7 @@ def create_app():
         if request.endpoint == "static":
             return None
         auth = request.authorization
-        admin_route = request.endpoint in {"admin_operations", "restart", "update_schedule"}
+        admin_route = request.endpoint in {"admin_operations", "restart", "update_schedule", "run_all_parsers"}
         if auth and auth.type == "basic":
             supplied_name = (auth.username or "").encode()
             if admin and hmac.compare_digest(supplied_name, admin.encode()):
@@ -288,6 +288,8 @@ def create_app():
             live=request.args.get("live") == "1",
             schedules=schedules, parser_labels=PARSERS, intervals=INTERVALS,
             schedule_unavailable=schedule_unavailable,
+            run_all_token=tokens.dumps(["schedule", "all"]) if admin_page and schedules
+            and not schedule_unavailable else None,
         ), status
 
     @app.get("/operations")
@@ -297,6 +299,31 @@ def create_app():
     @app.get("/operations/admin")
     def admin_operations():
         return dashboard(admin_page=True)
+
+    @app.post("/operations/admin/run-all-parsers")
+    def run_all_parsers():
+        if not parser_state:
+            abort(404)
+        try:
+            action_token = tokens.loads(request.form.get("token", ""), max_age=300)
+        except BadData:
+            abort(403)
+        if action_token != ["schedule", "all"]:
+            abort(403)
+
+        try:
+            with schedule_db(parser_state) as state:
+                placeholders = ", ".join("?" for _ in PARSERS)
+                queued = state.execute(
+                    f"UPDATE schedules SET requested = requested + 1 WHERE module IN ({placeholders})",
+                    tuple(PARSERS),
+                ).rowcount
+        except sqlite3.Error:
+            return dashboard(True, "Could not queue the parsers.", 503)
+        if not queued:
+            return dashboard(True, "No parsers are configured.", 409)
+        app.logger.warning("Manual run requested by %r for %d configured parsers", admin, queued)
+        return redirect(url_for("admin_operations"), code=303)
 
     @app.post("/operations/admin/schedules/<module>")
     def update_schedule(module):

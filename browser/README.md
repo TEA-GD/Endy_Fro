@@ -153,7 +153,10 @@ service journal.
 ## Schedule parser imports from the portal
 
 The **Admin options → Parser schedules** section provides an interval and
-a **Get new** button for each configured parser. Schedules start off.
+a **Get new** button for each configured parser. **Run all parsers** queues
+one import for every configured parser, even if its schedule is off.
+The worker processes the imports one at a time. Saved intervals are kept.
+Schedules start off.
 A worker checks for requests every five seconds and runs one import at a
 time. Intervals run from the completion of the previous import. The first
 run reads the existing archive. Subsequent runs resume from the last

@@ -53,7 +53,15 @@
     </section>
     {% if schedules or schedule_unavailable %}
     <section>
-      <h2>Parser schedules</h2>
+      <div class="table-heading">
+        <h2>Parser schedules</h2>
+        {% if run_all_token %}
+          <form method="post" action="{{ url_for('run_all_parsers') }}">
+            <input type="hidden" name="token" value="{{ run_all_token }}">
+            <button class="button" type="submit">Run all parsers</button>
+          </form>
+        {% endif %}
+      </div>
       {% if schedule_unavailable %}<p>Schedule status is unavailable. Check the parser worker.</p>{% endif %}
       <ul class="service-list">
         {% for entry in schedules %}
