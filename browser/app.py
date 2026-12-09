@@ -18,6 +18,7 @@ from operations import ENDY_UNITS, MONITORED_UNITS, database_status, host_status
 
 
 PAGE_SIZE = 50
+SEARCH_MAX_LENGTH = 200
 CATALOG = """
 SELECT n.nspname, c.relname, c.oid
 FROM pg_catalog.pg_class AS c
@@ -106,6 +107,9 @@ def create_app():
     def index():
         schema = request.args.get("schema")
         table = request.args.get("table")
+        term = request.args.get("q", "").strip()
+        if len(term) > SEARCH_MAX_LENGTH or "\x00" in term:
+            abort(400)
         try:
             page = int(request.args.get("page", "1"))
         except ValueError:
@@ -144,11 +148,22 @@ def create_app():
                     order = sql.SQL(", ").join(
                         sql.SQL("t.{} DESC").format(sql.Identifier(name)) for (name,) in key
                     ) if key else sql.SQL("t.tableoid, t.ctid")
-                    projection = sql.SQL(", ").join(sql.Identifier("t", name) for name in columns)
+                    identifiers = [sql.Identifier("t", name) for name in columns]
+                    projection = sql.SQL(", ").join(identifiers)
+                    conditions = sql.SQL("")
+                    params = {"limit": PAGE_SIZE + 1, "offset": (page - 1) * PAGE_SIZE}
+                    if term:
+                        matches = sql.SQL(" OR ").join(
+                            sql.SQL("strpos(lower({}::text COLLATE \"default\"), lower(%(term)s)) > 0")
+                            .format(identifier)
+                            for identifier in identifiers
+                        )
+                        conditions = sql.SQL(" WHERE ") + matches
+                        params["term"] = term
                     records = connection.execute(
-                        sql.SQL("SELECT {} FROM {} AS t ORDER BY {} LIMIT %s OFFSET %s")
-                        .format(projection, sql.Identifier(schema, table), order),
-                        (PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
+                        sql.SQL("SELECT {} FROM {} AS t{} ORDER BY {} LIMIT %(limit)s OFFSET %(offset)s")
+                        .format(projection, sql.Identifier(schema, table), conditions, order),
+                        params,
                     ).fetchall()
 
         return render_template(
@@ -156,6 +171,7 @@ def create_app():
             columns=columns, records=records[:PAGE_SIZE], page=page,
             first_row=(page - 1) * PAGE_SIZE + 1,
             has_next=len(records) > PAGE_SIZE, error=None,
+            term=term, search_max_length=SEARCH_MAX_LENGTH,
         )
 
     def dashboard(admin_page=False, notice=None, status=200):

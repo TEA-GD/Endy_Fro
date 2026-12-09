@@ -67,3 +67,14 @@ tr:nth-child(even) { background: #1a2535; }
 button.button { background: var(--surface); color: inherit; font-family: inherit; cursor: pointer; }
 .parser-controls { margin-left: auto; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .parser-controls select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: .45rem; padding: .35rem; }
+
+.log-search { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-bottom: 1rem; }
+.log-search label { font-size: .875rem; color: var(--quiet); }
+.log-search input[type="search"] {
+  flex: 1 1 13rem; min-width: 0; max-width: 32rem; padding: .45rem .65rem;
+  border: 1px solid var(--line); border-radius: .45rem; font: inherit;
+  background: var(--surface); color: inherit;
+}
+.log-search input:focus-visible, button.button:focus-visible {
+  outline: 2px solid var(--active); outline-offset: 2px;
+}

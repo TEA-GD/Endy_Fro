@@ -6,6 +6,10 @@ SELECT. It groups tables by schema and displays 50 rows per page, ordered by
 descending primary key when available. For tables without a primary key, rows
 follow their physical order. Row-level security applies to every query.
 
+Use **Search this table** to find a word, phrase, username, or IP address
+across visible columns. Search is case-insensitive and matches literal text.
+Use the sidebar to apply the same search to a different table.
+
 ## Install on the web server
 
 Use Python 3.10 or newer. From the repository root:
