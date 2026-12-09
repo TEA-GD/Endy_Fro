@@ -1,8 +1,8 @@
 # Endy endpoint agent
 
-The Endy-mode Watcher Agent sends the Listener connection events, endpoint
-snapshots, and process and network metadata to PostgreSQL. It uses TLS and
-a token, a dedicated source IPv4 address, or a client certificate for each endpoint. Events stay in the agent's disk spool
+The Watcher Agent sends Listener connection events, endpoint snapshots,
+and process and network metadata to PostgreSQL. The Endy receiver supports
+plain TCP for a trusted LAN and TLS modes for authenticated endpoints. Events stay in the agent's disk spool
 until Endy acknowledges a committed insert. Replayed event IDs are
 deduplicated per agent. The optional mail attachment bridge remains
 disabled unless explicitly configured in the agent.
@@ -28,6 +28,43 @@ For a separate receiver role, grant CONNECT to `endy_logs`, USAGE on schema
 ```sql
 GRANT SELECT ON public.agent_events TO endy_reader;
 ```
+
+### Plain TCP on a trusted LAN
+
+An existing Watcher Agent can send directly to this receiver using its
+original config. In `endy-agent-receiver.service`, set `ExecStart` to:
+
+```ini
+ExecStart=/opt/endy-log-browser/.venv/bin/python /opt/endy-log-browser/ingestion/agent_receiver.py --host 10.10.10.10 --port 7443 --plain-tcp
+```
+
+Set the correct Endy LAN IP and keep the existing `LOG_DATABASE_URL` and
+service user. Reload and start the service:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now endy-agent-receiver.service
+sudo systemctl restart endy-agent-receiver.service
+```
+
+On the agent, set `collector_host` to the Endy LAN IP and `collector_port`
+to 7443. Leave the existing agent ID and spool path in place. On versions
+that have Endy TLS settings, remove the `endy_tls`, `endy_token` and
+`endy_client_*` properties. Restart the agent and check `agent_events`.
+No IP registration is needed when a device's DHCP address changes.
+
+This port carries unencrypted, unauthenticated telemetry. Restrict access to
+the intended LAN or VPN: any device that can reach it can submit events and
+claim another agent's name.
+
+The receiver accepts one UTF-8 JSON event per newline, either wrapped in
+an `event` property like Watcher or as a bare event object. A bare event
+requires `EVENT_ID` (UUID), `EVENT_TYPE`, `TIMESTAMP_UTC` (ISO timestamp
+with offset), and `MONITORED_HOST` or `SOURCE_DOMAIN_NAME`, plus optional
+metadata fields. The receiver replies `ACK <event-id>` after PostgreSQL
+commits, so clients can retry unacknowledged events.
+
+### TLS with per-endpoint tokens
 
 Create a token per endpoint with `openssl rand -hex 32`. Create an
 `agents.json` file with a mapping like the following. Replace the value

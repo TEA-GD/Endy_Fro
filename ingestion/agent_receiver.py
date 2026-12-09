@@ -1,4 +1,4 @@
-"""Receive Endy-mode Watcher Agent events over authenticated TLS."""
+"""Receive Watcher Agent events over TLS or explicitly enabled plaintext TCP."""
 
 import argparse
 from datetime import datetime
@@ -84,7 +84,8 @@ class EventReceiver(socketserver.BaseRequestHandler):
         agent = None
         try:
             self.request.settimeout(15)
-            with self.server.tls.wrap_socket(self.request, server_side=True) as transport:
+            tls = self.server.tls
+            with tls.wrap_socket(self.request, server_side=True) if tls else self.request as transport:
                 with transport.makefile("rb") as events:
                     for index in range(1000):
                         line = events.readline(MAX_LINE + 1)
@@ -95,9 +96,13 @@ class EventReceiver(socketserver.BaseRequestHandler):
                         envelope = json.loads(line.decode("utf-8"))
                         if not isinstance(envelope, dict):
                             raise ValueError("invalid envelope")
-                        if index == 0:
+                        event = envelope.get("event")
+                        if tls is None:
+                            event = envelope.get("event", envelope)
+                            agent = self.reported_agent(event)
+                        elif index == 0:
                             agent = self.authenticate(envelope, transport)
-                        record = normalize_event(envelope.get("event"), agent)
+                        record = normalize_event(event, agent)
                         if connection is None:
                             connection = psycopg.connect(self.server.database, autocommit=True, connect_timeout=5)
                             connection.execute("SET synchronous_commit = 'on'")
@@ -112,6 +117,15 @@ class EventReceiver(socketserver.BaseRequestHandler):
         finally:
             if connection is not None:
                 connection.close()
+
+    @staticmethod
+    def reported_agent(event):
+        if not isinstance(event, dict):
+            raise ValueError("invalid event")
+        agent = event.get("MONITORED_HOST") or event.get("SOURCE_DOMAIN_NAME")
+        if not isinstance(agent, str) or not AGENT_ID.fullmatch(agent):
+            raise ValueError("invalid reported agent ID")
+        return agent
 
     def authenticate(self, envelope, transport):
         agent = envelope.get("endy_agent")
@@ -189,9 +203,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1", help="IPv4 bind address")
     parser.add_argument("--port", type=int, default=7443)
-    parser.add_argument("--cert", required=True)
-    parser.add_argument("--key", required=True)
+    parser.add_argument("--cert")
+    parser.add_argument("--key")
     auth = parser.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--plain-tcp", action="store_true", help="Accept plaintext Watcher JSON on a trusted network")
     auth.add_argument("--agents", type=Path, help="JSON object mapping agent IDs to tokens")
     auth.add_argument("--agent-ips", type=Path, help="JSON object mapping agent IDs to dedicated source IPv4 addresses")
     auth.add_argument("--agent-certs", type=Path, help="JSON object mapping agent IDs to SHA-256 certificate fingerprints")
@@ -205,23 +220,31 @@ def main():
         parser.error("Invalid port or max-clients")
     if bool(args.client_ca) != bool(args.agent_certs):
         parser.error("--agent-certs and --client-ca must be used together")
+    if args.plain_tcp and (args.cert or args.key):
+        parser.error("--plain-tcp does not use --cert or --key")
+    if not args.plain_tcp and not (args.cert and args.key):
+        parser.error("TLS modes require --cert and --key")
     try:
-        auth_mode, path = next(
-            (mode, path) for mode, path in (
-                ("token", args.agents), ("address", args.agent_ips), ("certificate", args.agent_certs),
-            ) if path is not None
-        )
-        agents = load_agents(path, auth_mode)
-        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.minimum_version = ssl.TLSVersion.TLSv1_2
-        tls.load_cert_chain(args.cert, args.key)
-        if args.client_ca:
-            tls.load_verify_locations(cafile=args.client_ca)
-            tls.verify_mode = ssl.CERT_REQUIRED
+        tls = None
+        agents = {}
+        auth_mode = "plaintext"
+        if not args.plain_tcp:
+            auth_mode, path = next(
+                (mode, path) for mode, path in (
+                    ("token", args.agents), ("address", args.agent_ips), ("certificate", args.agent_certs),
+                ) if path is not None
+            )
+            agents = load_agents(path, auth_mode)
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls.load_cert_chain(args.cert, args.key)
+            if args.client_ca:
+                tls.load_verify_locations(cafile=args.client_ca)
+                tls.verify_mode = ssl.CERT_REQUIRED
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
         with AgentServer((args.host, args.port), tls, agents, database, args.max_clients,
                          auth_mode=auth_mode) as server:
-            logging.info("Endy agent receiver listening on %s:%s", *server.server_address)
+            logging.info("Endy agent receiver listening on %s:%s (%s)", *server.server_address, auth_mode)
             server.serve_forever()
     except (OSError, ValueError) as error:
         parser.exit(1, f"Receiver setup failed: {error}\n")
