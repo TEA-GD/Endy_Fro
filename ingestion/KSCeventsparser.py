@@ -16,7 +16,12 @@ MESSAGE_LABELS = (
     "Пользователь", "Компонент", "Описание результата", "Название", "Объект",
     "Тип объекта", "Название объекта", "Дополнительно", "Подозрительный", "Дата выпуска баз",
 )
-LABEL_PATTERN = "|".join(map(re.escape, MESSAGE_LABELS))
+WEB_CONTROL_LABELS = (
+    "Тип события", "Приложение", "Путь к приложению", "ID процесса",
+    "Запрашиваемый веб-адрес", "Результат", "Правило", "Категория содержания",
+    "Источник категории содержания", "Маска адреса",
+)
+LABEL_PATTERN = "|".join(map(re.escape, MESSAGE_LABELS + WEB_CONTROL_LABELS))
 # Treat a literal backslash-n as a delimiter only before a known label:
 # a Windows account or path can contain the same sequence.
 MESSAGE_BREAK = re.compile(
@@ -176,14 +181,14 @@ def add_message_columns(connection):
     """)
 
 
-def add_user_identity_columns(connection):
+def repair_message_details(connection):
     from psycopg.types.json import Jsonb
 
     # Keep old receivers from inserting rows between the backfill and the schema change.
     connection.execute("LOCK TABLE public.ksc_events IN ACCESS EXCLUSIVE MODE")
     # Repair old bodies from the stored message, including escaped separators.
     # A server-side cursor bounds memory while updates run in the same transaction.
-    with connection.cursor(name="ksc_user_backfill") as events, connection.cursor() as updates:
+    with connection.cursor(name="ksc_message_backfill") as events, connection.cursor() as updates:
         events.execute("SELECT id, message, details FROM public.ksc_events")
         while rows := events.fetchmany(500):
             batch = []
@@ -198,6 +203,9 @@ def add_user_identity_columns(connection):
             if batch:
                 updates.executemany("UPDATE public.ksc_events SET details = %s WHERE id = %s", batch)
 
+
+def add_user_identity_columns(connection):
+    repair_message_details(connection)
     connection.execute("""
         ALTER TABLE public.ksc_events
             ADD COLUMN "Домен" text
@@ -209,7 +217,37 @@ def add_user_identity_columns(connection):
     """)
 
 
-MIGRATIONS = (create_events_table, add_message_columns, add_user_identity_columns)
+def add_web_control_columns(connection):
+    repair_message_details(connection)
+    connection.execute("""
+        ALTER TABLE public.ksc_events
+            ADD COLUMN "Тип события" text
+                GENERATED ALWAYS AS (details #>> '{body,Тип события,0}') STORED,
+            ADD COLUMN "Приложение" text
+                GENERATED ALWAYS AS (details #>> '{body,Приложение,0}') STORED,
+            ADD COLUMN "Путь к приложению" text
+                GENERATED ALWAYS AS (details #>> '{body,Путь к приложению,0}') STORED,
+            ADD COLUMN "ID процесса" text
+                GENERATED ALWAYS AS (details #>> '{body,ID процесса,0}') STORED,
+            ADD COLUMN "Запрашиваемый веб-адрес" text
+                GENERATED ALWAYS AS (details #>> '{body,Запрашиваемый веб-адрес,0}') STORED,
+            ADD COLUMN "Результат" text
+                GENERATED ALWAYS AS (details #>> '{body,Результат,0}') STORED,
+            ADD COLUMN "Правило" text
+                GENERATED ALWAYS AS (details #>> '{body,Правило,0}') STORED,
+            ADD COLUMN "Категория содержания" text
+                GENERATED ALWAYS AS (details #>> '{body,Категория содержания,0}') STORED,
+            ADD COLUMN "Источник категории содержания" text
+                GENERATED ALWAYS AS (details #>> '{body,Источник категории содержания,0}') STORED,
+            ADD COLUMN "Маска адреса" text
+                GENERATED ALWAYS AS (details #>> '{body,Маска адреса,0}') STORED
+    """)
+
+
+MIGRATIONS = (
+    create_events_table, add_message_columns, add_user_identity_columns, add_web_control_columns,
+)
+
 
 def adapt(event):
     from psycopg.types.json import Jsonb

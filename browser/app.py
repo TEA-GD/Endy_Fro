@@ -136,6 +136,9 @@ def create_app():
                     columns = [name for name in columns if name not in adjacent]
                     position = columns.index("endpoint_name") + 1
                     columns[position:position] = adjacent
+                    if "message" in columns:
+                        columns.remove("message")
+                        columns.append("message")
                 if columns:
                     key = connection.execute(PRIMARY_KEY, (oid,)).fetchall()
                     order = sql.SQL(", ").join(

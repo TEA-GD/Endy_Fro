@@ -181,6 +181,14 @@ ORDER BY occurred_at DESC, id DESC
 LIMIT 100;
 ```
 
+KSC web-control events also expose `Тип события`, `Приложение`,
+`Путь к приложению`, `ID процесса`, `Запрашиваемый веб-адрес`,
+`Результат`, `Правило`, `Категория содержания`,
+`Источник категории содержания`, and `Маска адреса`. The existing
+`Название` and `Пользователь` columns apply to these events too.
+The requested URL is stored as text with the escaped colon decoded.
+The portal places the original KSC `message` after the parsed columns.
+
 ### Listen on TCP 1514 and save a raw file each day
 
 1. From the updated checkout, rerun `bash ingestion/install-endy.sh` as the
