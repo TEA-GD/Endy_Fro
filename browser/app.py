@@ -33,7 +33,7 @@ VISIBLE_COLUMNS = """
 SELECT attname
 FROM pg_catalog.pg_attribute
 WHERE attrelid = %s AND attnum > 0 AND NOT attisdropped
-  AND attname NOT IN ('raw_line', 'details')
+  AND attname NOT IN ('raw_line', 'details', 'record_hash')
 ORDER BY attnum
 """
 PRIMARY_KEY = """
