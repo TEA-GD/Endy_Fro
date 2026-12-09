@@ -13,6 +13,10 @@ Event tables also offer **From** (inclusive) and **Before** (exclusive)
 filters in the database connection's displayed time zone. Either boundary
 can be left blank. The filter uses `occurred_at` when available, falling
 back to `received_at` or `forwarded_at` for tables with those timestamps.
+Use **Download CSV** to export all matching rows from the selected table
+with the current search and time range. The CSV includes the visible
+columns and uses UTF-8 with a byte-order mark for spreadsheet compatibility.
+Values that start like formulas are prefixed with an apostrophe in the file.
 
 ## Install on the web server
 

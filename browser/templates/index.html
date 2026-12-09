@@ -61,6 +61,7 @@
               </fieldset>
             {% endif %}
             <button class="button" type="submit">Search</button>
+            <button class="button" type="submit" name="download" value="csv">Download CSV</button>
             {% if term or date_from or date_before %}
               <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1]) }}">Clear</a>
             {% endif %}

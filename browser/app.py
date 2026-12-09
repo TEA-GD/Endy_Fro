@@ -1,17 +1,21 @@
 """Read-only browser for the tables accessible to a PostgreSQL role."""
 
+import csv
 import hmac
 import json
 import os
 import subprocess
 import sqlite3
 from datetime import datetime, timezone
+from io import TextIOWrapper
+from tempfile import SpooledTemporaryFile
 
 import psycopg
-from flask import Flask, Response, abort, redirect, render_template, request, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, send_file, url_for
 from psycopg import sql
 from itsdangerous import BadData, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash
+from werkzeug.utils import secure_filename
 
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, host_status, restart_unit, service_status
@@ -47,6 +51,43 @@ JOIN pg_catalog.pg_attribute AS a ON a.attrelid = i.indrelid AND a.attnum = k.at
 WHERE i.indrelid = %s AND i.indisprimary AND k.position <= i.indnkeyatts
 ORDER BY k.position
 """
+
+
+def format_cell(value):
+    if isinstance(value, (dict, list, bool)):
+        return json.dumps(value, ensure_ascii=False)
+    return value
+
+
+def csv_cell(value):
+    value = format_cell(value)
+    # Spreadsheet programs can evaluate attacker-controlled log text as a formula.
+    if isinstance(value, str) and (
+        value.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠"))
+        or value.startswith(("\t", "\r", "\n"))
+    ):
+        return "'" + value
+    return value
+
+
+def csv_download(connection, query, params, columns, filename):
+    output = SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b")
+    try:
+        text = TextIOWrapper(output, encoding="utf-8-sig", newline="")
+        try:
+            writer = csv.writer(text)
+            writer.writerow(csv_cell(name) for name in columns)
+            with connection.cursor(name="endy_csv_export") as rows:
+                rows.execute(query, params)
+                for row in rows:
+                    writer.writerow(csv_cell(value) for value in row)
+        finally:
+            text.detach()
+        output.seek(0)
+        return send_file(output, mimetype="text/csv", as_attachment=True, download_name=filename)
+    except BaseException:
+        output.close()
+        raise
 
 
 def create_app():
@@ -99,11 +140,7 @@ def create_app():
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
-    @app.template_filter("cell")
-    def cell(value):
-        if isinstance(value, (dict, list, bool)):
-            return json.dumps(value, ensure_ascii=False)
-        return value
+    app.add_template_filter(format_cell, "cell")
 
     @app.get("/")
     def index():
@@ -112,6 +149,7 @@ def create_app():
         term = request.args.get("q", "").strip()
         date_from = request.args.get("start", "")
         date_before = request.args.get("end", "")
+        download = request.args.get("download") == "csv"
         try:
             start = datetime.strptime(date_from, DATE_TIME_FORMAT) if date_from else None
             end = datetime.strptime(date_before, DATE_TIME_FORMAT) if date_before else None
@@ -151,6 +189,8 @@ def create_app():
                 time_column = next((name for name in TIME_COLUMNS if column_types.get(name)), None)
                 if time_column:
                     time_zone = connection.execute("SHOW TimeZone").fetchone()[0]
+                elif start or end:
+                    abort(400, "This table has no supported timestamp column.")
                 if (schema, table) == ("public", "ksc_events") and "endpoint_name" in columns:
                     identity = ["Пользователь", "Домен", "Имя пользователя", "Статус пользователя"]
                     adjacent = [name for name in identity if name in columns]
@@ -168,7 +208,7 @@ def create_app():
                     identifiers = [sql.Identifier("t", name) for name in columns]
                     projection = sql.SQL(", ").join(identifiers)
                     filters = []
-                    params = {"limit": PAGE_SIZE + 1, "offset": (page - 1) * PAGE_SIZE}
+                    params = {}
                     if term:
                         matches = sql.SQL(" OR ").join(
                             sql.SQL("strpos(lower({}::text COLLATE \"default\"), lower(%(term)s)) > 0")
@@ -186,14 +226,22 @@ def create_app():
                             filters.append(sql.SQL("{} < %(end)s::timestamptz").format(timestamp))
                             params["end"] = end
                     conditions = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(filters) if filters else sql.SQL("")
+                    query = sql.SQL("SELECT {} FROM {} AS t{} ORDER BY {}").format(
+                        projection, sql.Identifier(schema, table), conditions, order,
+                    )
+                    if download:
+                        filename = secure_filename(f"{schema}.{table}") or "endy-logs"
+                        return csv_download(connection, query, params, columns, filename + ".csv")
                     records = connection.execute(
-                        sql.SQL("SELECT {} FROM {} AS t{} ORDER BY {} LIMIT %(limit)s OFFSET %(offset)s")
-                        .format(projection, sql.Identifier(schema, table), conditions, order),
-                        params,
+                        query + sql.SQL(" LIMIT %(limit)s OFFSET %(offset)s"),
+                        {**params, "limit": PAGE_SIZE + 1, "offset": (page - 1) * PAGE_SIZE},
                     ).fetchall()
 
         if (start or end) and not time_column:
             abort(400, "This table has no supported timestamp column.")
+
+        if download:
+            abort(404, "No columns available to export.")
 
         return render_template(
             "index.html", database=database, tables=tables, selected=selected,
