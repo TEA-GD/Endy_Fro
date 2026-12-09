@@ -1,0 +1,120 @@
+# Endy endpoint agent
+
+The Endy-mode Watcher Agent sends the Listener connection events, endpoint
+snapshots, and process and network metadata to PostgreSQL. It uses TLS and
+a separate token for each endpoint. Events stay in the agent's disk spool
+until Endy acknowledges a committed insert. Replayed event IDs are
+deduplicated per agent. The optional mail attachment bridge remains
+disabled unless explicitly configured in the agent.
+
+## Install the receiver on the Endy server
+
+Use a checkout of Endy's `add-endy-agent` branch and its Python environment
+with `ingestion/requirements.txt` installed. Reuse the portal environment if
+you already have it. Otherwise, create one with `python3 -m venv .venv`
+and run `.venv/bin/pip install -r ingestion/requirements.txt`. Initialize
+the PostgreSQL table as the database owner before starting the receiver:
+
+```sh
+export LOG_DATABASE_URL='dbname=endy_logs'
+.venv/bin/python ingestion/import_logs.py init-module --module EndyAgentEvents
+```
+
+The examples use a local peer-authenticated connection as the Endy OS user.
+For a separate receiver role, grant CONNECT to `endy_logs`, USAGE on schema
+`public`, INSERT on `public.agent_events`, and SELECT on its `source` and
+`event_id` columns for deduplication. For the portal's read-only role:
+
+```sql
+GRANT SELECT ON public.agent_events TO endy_reader;
+```
+
+Create a token per endpoint with `openssl rand -hex 32`. Create an
+`agents.json` file with a mapping like the following. Replace the value
+with the generated token and keep this file readable only by the receiver
+account and its administrators.
+
+```json
+{
+  "office-pc01": "REPLACE_WITH_64_HEX_CHARACTERS"
+}
+```
+
+Use a server TLS certificate trusted by the endpoint PCs. Its subject
+alternative name must cover the DNS hostname or IP the agents connect to.
+Use the actual paths to the certificate chain, key, and token file in place
+of the examples below. Keep the private key readable by the receiver account.
+
+```sh
+.venv/bin/python ingestion/agent_receiver.py \
+  --host 10.10.10.10 --port 7443 \
+  --cert /etc/endy-agent/tls/server.crt \
+  --key /etc/endy-agent/tls/server.key \
+  --agents /etc/endy-agent/agents.json
+```
+
+Allow TCP 7443 from the managed endpoints. After confirming the foreground
+receiver starts, stop it with Ctrl+C and create
+`/etc/systemd/system/endy-agent-receiver.service`. Replace `User=endy`
+with the Linux account that can read the certificate, key and token file
+and write to PostgreSQL. Adapt the checkout paths and bind IP.
+
+```ini
+[Unit]
+Description=Endy endpoint agent receiver
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+User=endy
+Environment="LOG_DATABASE_URL=dbname=endy_logs"
+ExecStart=/opt/endy-log-browser/.venv/bin/python /opt/endy-log-browser/ingestion/agent_receiver.py --host 10.10.10.10 --port 7443 --cert /etc/endy-agent/tls/server.crt --key /etc/endy-agent/tls/server.key --agents /etc/endy-agent/agents.json
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+If the database connection contains a password, put it in a protected
+`EnvironmentFile` instead of the example `Environment` line. Start the
+receiver and check its journal:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now endy-agent-receiver
+sudo journalctl -u endy-agent-receiver -n 30 --no-pager
+```
+
+Restart the receiver after changing tokens.
+
+## Install the endpoint agent
+
+Use the [Listener `endy-agent` branch](https://github.com/TEA-GD/Listener/tree/endy-agent/Agent).
+Its documentation covers building the Windows installer or Linux agent with
+.NET 10 and adding the Endy host, port, and token to `agent.json`. Keep the
+existing agent ID if you are migrating its pending spool.
+
+## Verify delivery
+
+In the portal, open `public.agent_events`. It lists the agent ID, event
+timestamp and type, source and destination addresses and ports, and process
+details where present. The Operations page includes these events in its
+collection overview. From PostgreSQL:
+
+```sql
+SELECT received_at, host, event_type, source_ip, destination_ip, process_name
+FROM public.agent_events
+ORDER BY id DESC
+LIMIT 20;
+```
+
+If you already use the analyzer and want these events forwarded, register
+the new dataset once after initializing the table:
+
+```sh
+.venv/bin/python analysis/analyze_logs.py setup-source --dataset agent
+```
+
+Restart an existing analyzer worker with the updated checkout so it recognizes
+the new dataset.

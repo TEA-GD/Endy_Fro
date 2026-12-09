@@ -15,9 +15,9 @@ from psycopg import sql
 ENDY_UNITS = ("endy-collector.service", "endy-analyzer.service")
 MONITORED_UNITS = (
     *ENDY_UNITS, "endy-parser-worker.service", "endy-log-browser.service",
-    "rsyslog.service", "postgresql.service",
+    "rsyslog.service", "postgresql.service", "endy-agent-receiver.service",
 )
-DATASETS = ("2FA", "ksc_events", "mikrotik_events")
+DATASETS = ("2FA", "ksc_events", "mikrotik_events", "agent_events")
 DEFAULT_LOG_FOLDERS = ("/var/log/kaspersky", "/var/log/Microti", "/var/log/mf2")
 
 

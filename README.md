@@ -27,3 +27,7 @@ See [Analyze and forward collected events](analysis/README.md).
 ## Browse PostgreSQL logs in a web browser
 
 See the [Endy Log Browser setup](browser/README.md).
+
+## Collect endpoint events with the Endy Agent
+
+See the [Endy Agent setup](ingestion/ENDY-AGENT.md).
