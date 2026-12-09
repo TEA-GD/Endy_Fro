@@ -107,7 +107,34 @@ def create_events_table(connection):
     """)
 
 
-MIGRATIONS = (create_events_table,)
+def add_message_columns(connection):
+    # The parser preserves every occurrence under details.body.
+    connection.execute("""
+        ALTER TABLE public.ksc_events
+            ADD COLUMN "Пользователь" text
+                GENERATED ALWAYS AS (details #>> '{body,Пользователь,0}') STORED,
+            ADD COLUMN "Компонент" text
+                GENERATED ALWAYS AS (details #>> '{body,Компонент,0}') STORED,
+            ADD COLUMN "Описание результата" text
+                GENERATED ALWAYS AS (details #>> '{body,Описание результата,0}') STORED,
+            ADD COLUMN "Название" text
+                GENERATED ALWAYS AS (details #>> '{body,Название,0}') STORED,
+            ADD COLUMN "Объект" text
+                GENERATED ALWAYS AS (details #>> '{body,Объект,0}') STORED,
+            ADD COLUMN "Тип объекта" text
+                GENERATED ALWAYS AS (details #>> '{body,Тип объекта,0}') STORED,
+            ADD COLUMN "Название объекта" text
+                GENERATED ALWAYS AS (details #>> '{body,Название объекта,0}') STORED,
+            ADD COLUMN "Дополнительно" text
+                GENERATED ALWAYS AS (details #>> '{body,Дополнительно,0}') STORED,
+            ADD COLUMN "Подозрительный" text
+                GENERATED ALWAYS AS (details #>> '{body,Подозрительный,0}') STORED,
+            ADD COLUMN "Дата выпуска баз" text
+                GENERATED ALWAYS AS (details #>> '{body,Дата выпуска баз,0}') STORED
+    """)
+
+
+MIGRATIONS = (create_events_table, add_message_columns)
 
 
 def adapt(event):

@@ -151,6 +151,30 @@ parameters and message fields under `details`. Message field values are arrays
 to retain repeated labels. Use the same source name to deduplicate exact lines
 on replay.
 
+### Browse KSC message fields as columns
+
+The table exposes `Пользователь`, `Компонент`, `Описание результата`,
+`Название`, `Объект`, `Тип объекта`, `Название объекта`, `Дополнительно`,
+`Подозрительный`, and `Дата выпуска баз` as text columns. Missing fields
+are SQL NULL. When a label repeats, the column shows its first value and
+`details->'body'` retains all values. The original message also remains
+available.
+
+To upgrade an existing installation, reinstall the updated
+`KSCeventsparser.py` and rerun `endy init-module --module KSCeventsparser`
+as the KSC table owner, using the same database and prefix. The migration
+populates the new columns from existing events. It rewrites the table
+under an exclusive lock, so run it during a quiet period for large archives.
+
+```sql
+SELECT occurred_at, "Пользователь", "Компонент", "Описание результата",
+       "Название", "Объект", "Тип объекта", "Название объекта",
+       "Дополнительно", "Подозрительный", "Дата выпуска баз"
+FROM public.ksc_events
+ORDER BY occurred_at DESC, id DESC
+LIMIT 100;
+```
+
 ### Listen on TCP 1514 and save a raw file each day
 
 1. From the updated checkout, rerun `bash ingestion/install-endy.sh` as the
