@@ -8,7 +8,11 @@ follow their physical order. Row-level security applies to every query.
 
 Use **Search this table** to find a word, phrase, username, or IP address
 across visible columns. Search is case-insensitive and matches literal text.
-Use the sidebar to apply the same search to a different table.
+Use the sidebar to apply the same keyword search to a different table.
+Event tables also offer **From** (inclusive) and **Before** (exclusive)
+filters in the database connection's displayed time zone. Either boundary
+can be left blank. The filter uses `occurred_at` when available, falling
+back to `received_at` or `forwarded_at` for tables with those timestamps.
 
 ## Install on the web server
 

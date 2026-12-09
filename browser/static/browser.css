@@ -78,3 +78,14 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .log-search input:focus-visible, button.button:focus-visible {
   outline: 2px solid var(--active); outline-offset: 2px;
 }
+
+.log-period {
+  display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: .5rem;
+  border: 1px solid var(--line); border-radius: .45rem; padding: .25rem .55rem .5rem;
+}
+.log-period legend { color: var(--quiet); font-size: .875rem; }
+.log-period input {
+  max-width: 100%; padding: .3rem .4rem; border: 1px solid var(--line);
+  border-radius: .35rem; background: var(--surface); color: inherit; font: inherit;
+}
+.log-period input:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }

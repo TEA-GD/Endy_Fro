@@ -19,6 +19,8 @@ from operations import ENDY_UNITS, MONITORED_UNITS, database_status, host_status
 
 PAGE_SIZE = 50
 SEARCH_MAX_LENGTH = 200
+TIME_COLUMNS = ("occurred_at", "received_at", "forwarded_at")
+DATE_TIME_FORMAT = "%Y-%m-%dT%H:%M"
 CATALOG = """
 SELECT n.nspname, c.relname, c.oid
 FROM pg_catalog.pg_class AS c
@@ -31,7 +33,7 @@ WHERE c.relkind IN ('r', 'p')
 ORDER BY n.nspname, c.relname
 """
 VISIBLE_COLUMNS = """
-SELECT attname
+SELECT attname, atttypid = 'timestamptz'::regtype
 FROM pg_catalog.pg_attribute
 WHERE attrelid = %s AND attnum > 0 AND NOT attisdropped
   AND attname NOT IN ('raw_line', 'details', 'record_hash')
@@ -108,6 +110,15 @@ def create_app():
         schema = request.args.get("schema")
         table = request.args.get("table")
         term = request.args.get("q", "").strip()
+        date_from = request.args.get("start", "")
+        date_before = request.args.get("end", "")
+        try:
+            start = datetime.strptime(date_from, DATE_TIME_FORMAT) if date_from else None
+            end = datetime.strptime(date_before, DATE_TIME_FORMAT) if date_before else None
+        except ValueError:
+            abort(400, "Enter a valid start and end date and time.")
+        if start and end and start >= end:
+            abort(400, "The end time must be later than the start time.")
         if len(term) > SEARCH_MAX_LENGTH or "\x00" in term:
             abort(400)
         try:
@@ -131,9 +142,15 @@ def create_app():
 
             records = []
             columns = []
+            time_column = None
+            time_zone = None
             if selected:
                 schema, table, oid = selected
-                columns = [name for (name,) in connection.execute(VISIBLE_COLUMNS, (oid,))]
+                column_types = dict(connection.execute(VISIBLE_COLUMNS, (oid,)))
+                columns = list(column_types)
+                time_column = next((name for name in TIME_COLUMNS if column_types.get(name)), None)
+                if time_column:
+                    time_zone = connection.execute("SHOW TimeZone").fetchone()[0]
                 if (schema, table) == ("public", "ksc_events") and "endpoint_name" in columns:
                     identity = ["Пользователь", "Домен", "Имя пользователя", "Статус пользователя"]
                     adjacent = [name for name in identity if name in columns]
@@ -150,7 +167,7 @@ def create_app():
                     ) if key else sql.SQL("t.tableoid, t.ctid")
                     identifiers = [sql.Identifier("t", name) for name in columns]
                     projection = sql.SQL(", ").join(identifiers)
-                    conditions = sql.SQL("")
+                    filters = []
                     params = {"limit": PAGE_SIZE + 1, "offset": (page - 1) * PAGE_SIZE}
                     if term:
                         matches = sql.SQL(" OR ").join(
@@ -158,13 +175,25 @@ def create_app():
                             .format(identifier)
                             for identifier in identifiers
                         )
-                        conditions = sql.SQL(" WHERE ") + matches
+                        filters.append(sql.SQL("({})").format(matches))
                         params["term"] = term
+                    if time_column:
+                        timestamp = sql.Identifier("t", time_column)
+                        if start:
+                            filters.append(sql.SQL("{} >= %(start)s::timestamptz").format(timestamp))
+                            params["start"] = start
+                        if end:
+                            filters.append(sql.SQL("{} < %(end)s::timestamptz").format(timestamp))
+                            params["end"] = end
+                    conditions = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(filters) if filters else sql.SQL("")
                     records = connection.execute(
                         sql.SQL("SELECT {} FROM {} AS t{} ORDER BY {} LIMIT %(limit)s OFFSET %(offset)s")
                         .format(projection, sql.Identifier(schema, table), conditions, order),
                         params,
                     ).fetchall()
+
+        if (start or end) and not time_column:
+            abort(400, "This table has no supported timestamp column.")
 
         return render_template(
             "index.html", database=database, tables=tables, selected=selected,
@@ -172,6 +201,7 @@ def create_app():
             first_row=(page - 1) * PAGE_SIZE + 1,
             has_next=len(records) > PAGE_SIZE, error=None,
             term=term, search_max_length=SEARCH_MAX_LENGTH,
+            time_column=time_column, time_zone=time_zone, date_from=date_from, date_before=date_before,
         )
 
     def dashboard(admin_page=False, notice=None, status=200):
