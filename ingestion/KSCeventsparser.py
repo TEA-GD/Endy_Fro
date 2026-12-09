@@ -12,6 +12,19 @@ HEADER = re.compile(
 PARAMETER = re.compile(r' ([^=\s"\[\]]+)="((?:\\.|[^"\\])*)"')
 STRUCTURED_ESCAPE = re.compile(r'\\(["\\\]:])')
 
+MESSAGE_LABELS = (
+    "Пользователь", "Компонент", "Описание результата", "Название", "Объект",
+    "Тип объекта", "Название объекта", "Дополнительно", "Подозрительный", "Дата выпуска баз",
+)
+LABEL_PATTERN = "|".join(map(re.escape, MESSAGE_LABELS))
+# Treat a literal backslash-n as a delimiter only before a known label:
+# a Windows account or path can contain the same sequence.
+MESSAGE_BREAK = re.compile(
+    rf"\r\n?|\n|\\r\\n|#015#012|#012|\\n(?=[^\S\r\n]*(?:{LABEL_PATTERN})\s*\\?:)"
+)
+KNOWN_FIELD = re.compile(rf"(?:^|(?<=\s))(?P<label>{LABEL_PATTERN})[^\S\r\n]*\\?:[^\S\r\n]*")
+USER_STATUS = re.compile(r"(?P<account>.+?)\s+\((?P<status>[^()]+)\)$")
+
 INSERT = """
 INSERT INTO public.ksc_events (
     source, record_hash, occurred_at, syslog_priority, host, application,
@@ -25,6 +38,39 @@ INSERT INTO public.ksc_events (
 )
 ON CONFLICT (source, record_hash) DO NOTHING
 """
+
+
+def parse_body(lines):
+    body = {}
+    for line in lines:
+        line = line.lstrip().lstrip("\ufeff").lstrip()
+        fields = list(KNOWN_FIELD.finditer(line))
+        prefix = line[:fields[0].start()] if fields else line
+        label, separator, value = prefix.partition(": ")
+        if separator:
+            body.setdefault(label.strip(), []).append(value.replace(r"\:", ":").strip())
+        for index, field in enumerate(fields):
+            end = fields[index + 1].start() if index + 1 < len(fields) else len(line)
+            value = line[field.end():end].replace(r"\:", ":").strip()
+            body.setdefault(field["label"], []).append(value)
+    return body
+
+
+def user_identity(body):
+    values = body.get("Пользователь") or []
+    if not values or not values[0].strip():
+        return {}
+    account = values[0].strip()
+    if account.startswith('"') and account.endswith('"'):
+        account = account[1:-1].strip()
+
+    status = None
+    if match := USER_STATUS.fullmatch(account):
+        account, status = match["account"], match["status"]
+    domain, separator, username = account.partition("\\")
+    if not separator:
+        domain, username = None, domain
+    return {"domain": domain or None, "username": username or None, "status": status}
 
 
 def parse(line):
@@ -48,13 +94,8 @@ def parse(line):
         except ValueError:
             pass
 
-    # Kaspersky writes literal escape sequences between body fields.
-    message_lines = (match["message"] or "").split(r"\r\n")
-    body = {}
-    for message_line in message_lines:
-        label, separator, value = message_line.partition(": ")
-        if separator:
-            body.setdefault(label, []).append(value.replace(r"\:", ":"))
+    message_lines = MESSAGE_BREAK.split(match["message"] or "")
+    body = parse_body(message_lines)
 
     return {
         "occurred_at": timestamp,
@@ -72,6 +113,7 @@ def parse(line):
         "details": {
             "structured_data": attrs,
             "body": body,
+            "user_identity": user_identity(body),
             "syslog_message_id": match["event"],
             "syslog_process_id": match["process"],
         },
@@ -134,8 +176,40 @@ def add_message_columns(connection):
     """)
 
 
-MIGRATIONS = (create_events_table, add_message_columns)
+def add_user_identity_columns(connection):
+    from psycopg.types.json import Jsonb
 
+    # Keep old receivers from inserting rows between the backfill and the schema change.
+    connection.execute("LOCK TABLE public.ksc_events IN ACCESS EXCLUSIVE MODE")
+    # Repair old bodies from the stored message, including escaped separators.
+    # A server-side cursor bounds memory while updates run in the same transaction.
+    with connection.cursor(name="ksc_user_backfill") as events, connection.cursor() as updates:
+        events.execute("SELECT id, message, details FROM public.ksc_events")
+        while rows := events.fetchmany(500):
+            batch = []
+            for event_id, message, details in rows:
+                body = {**details.get("body", {}), **parse_body(MESSAGE_BREAK.split(message))}
+                repaired = {**details, "body": body}
+                identity = user_identity(body)
+                if identity:
+                    repaired["user_identity"] = identity
+                if repaired != details:
+                    batch.append((Jsonb(repaired), event_id))
+            if batch:
+                updates.executemany("UPDATE public.ksc_events SET details = %s WHERE id = %s", batch)
+
+    connection.execute("""
+        ALTER TABLE public.ksc_events
+            ADD COLUMN "Домен" text
+                GENERATED ALWAYS AS (details #>> '{user_identity,domain}') STORED,
+            ADD COLUMN "Имя пользователя" text
+                GENERATED ALWAYS AS (details #>> '{user_identity,username}') STORED,
+            ADD COLUMN "Статус пользователя" text
+                GENERATED ALWAYS AS (details #>> '{user_identity,status}') STORED
+    """)
+
+
+MIGRATIONS = (create_events_table, add_message_columns, add_user_identity_columns)
 
 def adapt(event):
     from psycopg.types.json import Jsonb

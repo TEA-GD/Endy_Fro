@@ -158,12 +158,18 @@ The table exposes `Пользователь`, `Компонент`, `Описа�
 `Подозрительный`, and `Дата выпуска баз` as text columns. Missing fields
 are SQL NULL. When a label repeats, the column shows its first value and
 `details->'body'` retains all values. The original message also remains
-available.
+available. `Пользователь` shows the full account value, and
+`Домен`, `Имя пользователя`, and `Статус пользователя` split a value such
+as `DOMAIN\user (Активный пользователь)` into separate fields. The portal
+places these fields next to the endpoint name.
 
 To upgrade an existing installation, reinstall the updated
 `KSCeventsparser.py` and rerun `endy init-module --module KSCeventsparser`
 as the KSC table owner, using the same database and prefix. The migration
-populates the new columns from existing events. It rewrites the table
+reparses stored messages to populate fields that were missed in earlier
+imports. Restart rsyslog if it runs the installed KSC receiver, so it loads
+the updated parser. If you use the portal's scheduled parser worker, update its
+checkout to the same revision and restart `endy-parser-worker`. The migration rewrites the table
 under an exclusive lock, so run it during a quiet period for large archives.
 
 ```sql

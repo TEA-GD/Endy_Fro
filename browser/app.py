@@ -130,6 +130,12 @@ def create_app():
             if selected:
                 schema, table, oid = selected
                 columns = [name for (name,) in connection.execute(VISIBLE_COLUMNS, (oid,))]
+                if (schema, table) == ("public", "ksc_events") and "endpoint_name" in columns:
+                    identity = ["Пользователь", "Домен", "Имя пользователя", "Статус пользователя"]
+                    adjacent = [name for name in identity if name in columns]
+                    columns = [name for name in columns if name not in adjacent]
+                    position = columns.index("endpoint_name") + 1
+                    columns[position:position] = adjacent
                 if columns:
                     key = connection.execute(PRIMARY_KEY, (oid,)).fetchall()
                     order = sql.SQL(", ").join(
