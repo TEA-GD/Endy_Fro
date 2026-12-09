@@ -75,6 +75,38 @@ ORDER BY occurred_at DESC, id DESC
 LIMIT 100;
 ```
 
+## Browse 2FA fields as columns
+
+In `public."2FA"`, the syslog application and CEF header fields are available
+as `app`, `vendor`, `product`, `product_version`, and `cef_version`. Common
+CEF extensions are available as `src`, `duser`, `suser`, `dst`, `shost`,
+`dhost`, `act`, and `reason`. The `src` column preserves the extension
+value as text. Use the existing `source_ip` column for validated IP addresses.
+The full set of CEF extensions stays under `details->'extensions'`, and the
+original syslog line stays in `raw_line`.
+
+For an existing installation, rerun the 2FA installer as the Endy user
+with the same installation prefix and source database:
+
+```bash
+bash ingestion/install-2fa.sh
+```
+
+For a checkout installation, use
+`python ingestion/import_logs.py init-module --module cef` with the
+existing `LOG_DATABASE_URL`. Run the migration as the table owner. It
+fills the generated columns from stored events without reimporting logs.
+PostgreSQL rewrites the table under an exclusive lock, so schedule the
+migration during a quiet window for large tables. Refresh the table in
+DBeaver to see the new columns.
+
+```sql
+SELECT occurred_at, app, vendor, product, src, duser, outcome, message
+FROM public."2FA"
+ORDER BY occurred_at DESC, id DESC
+LIMIT 100;
+```
+
 ## Connect an independent parser
 
 Put your Python module on `PYTHONPATH` or install it into the virtual environment. Load only modules you trust, since they run as Python code with the importer's permissions. A module provides:
