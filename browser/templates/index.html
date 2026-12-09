@@ -44,32 +44,36 @@
           </div>
           <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page) }}">Refresh</a>
         </div>
-        <div class="panel">
-          <div class="scroll" tabindex="0" role="region" aria-label="{{ selected[1] }} rows">
-            <table>
-              <thead><tr>
-                {% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}
-              </tr></thead>
-              <tbody>
-                {% for record in records %}
-                  <tr>{% for value in record %}
-                    <td>
-                      {% if value is none %}<span class="null">NULL</span>
-                      {% else %}{{ value|cell }}{% endif %}
-                    </td>
-                  {% endfor %}</tr>
-                {% else %}
-                  <tr><td class="empty" colspan="{{ columns|length or 1 }}">No rows on this page.</td></tr>
-                {% endfor %}
-              </tbody>
-            </table>
+        {% if columns %}
+          <div class="panel">
+            <div class="scroll" tabindex="0" role="region" aria-label="{{ selected[1] }} rows">
+              <table>
+                <thead><tr>
+                  {% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}
+                </tr></thead>
+                <tbody>
+                  {% for record in records %}
+                    <tr>{% for value in record %}
+                      <td>
+                        {% if value is none %}<span class="null">NULL</span>
+                        {% else %}{{ value|cell }}{% endif %}
+                      </td>
+                    {% endfor %}</tr>
+                  {% else %}
+                    <tr><td class="empty" colspan="{{ columns|length or 1 }}">No rows on this page.</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <nav class="pagination" aria-label="Row pages">
+              <span>{% if records %}Rows {{ first_row }}–{{ first_row + records|length - 1 }}{% else %}Page {{ page }}{% endif %}</span>
+              {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1) }}">Previous</a>{% endif %}
+              {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1) }}">Next</a>{% endif %}
+            </nav>
           </div>
-          <nav class="pagination" aria-label="Row pages">
-            <span>{% if records %}Rows {{ first_row }}–{{ first_row + records|length - 1 }}{% else %}Page {{ page }}{% endif %}</span>
-            {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1) }}">Previous</a>{% endif %}
-            {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1) }}">Next</a>{% endif %}
-          </nav>
-        </div>
+        {% else %}
+          <p>No columns to display.</p>
+        {% endif %}
       {% else %}
         <h1>No readable tables</h1>
         <p>Ask your administrator to grant the browser account access to the tables you need.</p>

@@ -29,6 +29,13 @@ WHERE c.relkind IN ('r', 'p')
   AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
 ORDER BY n.nspname, c.relname
 """
+VISIBLE_COLUMNS = """
+SELECT attname
+FROM pg_catalog.pg_attribute
+WHERE attrelid = %s AND attnum > 0 AND NOT attisdropped
+  AND attname NOT IN ('raw_line', 'details')
+ORDER BY attnum
+"""
 PRIMARY_KEY = """
 SELECT a.attname
 FROM pg_catalog.pg_index AS i
@@ -122,17 +129,18 @@ def create_app():
             columns = []
             if selected:
                 schema, table, oid = selected
-                key = connection.execute(PRIMARY_KEY, (oid,)).fetchall()
-                order = sql.SQL(", ").join(
-                    sql.SQL("t.{} DESC").format(sql.Identifier(name)) for (name,) in key
-                ) if key else sql.SQL("t.tableoid, t.ctid")
-                rows = connection.execute(
-                    sql.SQL("SELECT t.* FROM {} AS t ORDER BY {} LIMIT %s OFFSET %s")
-                    .format(sql.Identifier(schema, table), order),
-                    (PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
-                )
-                columns = [column.name for column in rows.description]
-                records = rows.fetchall()
+                columns = [name for (name,) in connection.execute(VISIBLE_COLUMNS, (oid,))]
+                if columns:
+                    key = connection.execute(PRIMARY_KEY, (oid,)).fetchall()
+                    order = sql.SQL(", ").join(
+                        sql.SQL("t.{} DESC").format(sql.Identifier(name)) for (name,) in key
+                    ) if key else sql.SQL("t.tableoid, t.ctid")
+                    projection = sql.SQL(", ").join(sql.Identifier("t", name) for name in columns)
+                    records = connection.execute(
+                        sql.SQL("SELECT {} FROM {} AS t ORDER BY {} LIMIT %s OFFSET %s")
+                        .format(projection, sql.Identifier(schema, table), order),
+                        (PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),
+                    ).fetchall()
 
         return render_template(
             "index.html", database=database, tables=tables, selected=selected,
