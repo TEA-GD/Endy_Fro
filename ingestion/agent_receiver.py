@@ -1,7 +1,8 @@
 """Receive Watcher Agent events over TLS or explicitly enabled plaintext TCP."""
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
+import fcntl
 import hashlib
 import hmac
 from ipaddress import IPv4Address
@@ -78,6 +79,27 @@ def normalize_event(event, agent):
     }
 
 
+def archive_event(root, agent, event, received_at):
+    # Prefix the validated ID so even "." and ".." remain ordinary directory names.
+    folder = root / f"agent-{agent}"
+    folder.mkdir(mode=0o750, exist_ok=True)
+    path = folder / f"events-{received_at.date().isoformat()}.jsonl"
+    entry = json.dumps(event, ensure_ascii=True, separators=(",", ":")).encode("utf-8") + b"\n"
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o640)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        size = os.fstat(descriptor).st_size
+        try:
+            if os.write(descriptor, entry) != len(entry):
+                raise OSError("Short write in the agent archive")
+            os.fsync(descriptor)
+        except OSError:
+            os.ftruncate(descriptor, size)
+            raise
+    finally:
+        os.close(descriptor)
+
+
 class EventReceiver(socketserver.BaseRequestHandler):
     def handle(self):
         connection = None
@@ -91,6 +113,7 @@ class EventReceiver(socketserver.BaseRequestHandler):
                         line = events.readline(MAX_LINE + 1)
                         if not line:
                             return
+                        received_at = datetime.now(timezone.utc)
                         if len(line) > MAX_LINE or not line.endswith(b"\n"):
                             raise ValueError("invalid event length")
                         envelope = json.loads(line.decode("utf-8"))
@@ -103,6 +126,8 @@ class EventReceiver(socketserver.BaseRequestHandler):
                         elif index == 0:
                             agent = self.authenticate(envelope, transport)
                         record = normalize_event(event, agent)
+                        if self.server.archive_dir is not None:
+                            archive_event(self.server.archive_dir, agent, event, received_at)
                         if connection is None:
                             connection = psycopg.connect(self.server.database, autocommit=True, connect_timeout=5)
                             connection.execute("SET synchronous_commit = 'on'")
@@ -151,10 +176,11 @@ class EventReceiver(socketserver.BaseRequestHandler):
 class AgentServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
 
-    def __init__(self, address, tls, agents, database, max_clients, *, auth_mode="token"):
+    def __init__(self, address, tls, agents, database, max_clients, *, auth_mode="token", archive_dir=None):
         self.tls = tls
         self.agents = agents
         self.auth_mode = auth_mode
+        self.archive_dir = archive_dir
         self.database = database
         self.slots = BoundedSemaphore(max_clients)
         super().__init__(address, EventReceiver)
@@ -211,6 +237,7 @@ def main():
     auth.add_argument("--agent-ips", type=Path, help="JSON object mapping agent IDs to dedicated source IPv4 addresses")
     auth.add_argument("--agent-certs", type=Path, help="JSON object mapping agent IDs to SHA-256 certificate fingerprints")
     parser.add_argument("--client-ca", help="PEM CA certificate for client certificates (required with --agent-certs)")
+    parser.add_argument("--archive-dir", type=Path, help="Directory for daily per-agent raw JSON archives")
     parser.add_argument("--max-clients", type=int, default=16)
     args = parser.parse_args()
     database = os.getenv("LOG_DATABASE_URL")
@@ -224,7 +251,11 @@ def main():
         parser.error("--plain-tcp does not use --cert or --key")
     if not args.plain_tcp and not (args.cert and args.key):
         parser.error("TLS modes require --cert and --key")
+    if args.archive_dir is not None and not args.archive_dir.is_absolute():
+        parser.error("--archive-dir must be an absolute path")
     try:
+        if args.archive_dir is not None:
+            args.archive_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
         tls = None
         agents = {}
         auth_mode = "plaintext"
@@ -243,7 +274,7 @@ def main():
                 tls.verify_mode = ssl.CERT_REQUIRED
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
         with AgentServer((args.host, args.port), tls, agents, database, args.max_clients,
-                         auth_mode=auth_mode) as server:
+                         auth_mode=auth_mode, archive_dir=args.archive_dir) as server:
             logging.info("Endy agent receiver listening on %s:%s (%s)", *server.server_address, auth_mode)
             server.serve_forever()
     except (OSError, ValueError) as error:

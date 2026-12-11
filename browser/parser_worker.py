@@ -78,9 +78,9 @@ def run_due(state, configs, database):
             continue
         if not manual and (not minutes or time() < (row["finished"] or 0) + minutes * 60):
             continue
-        module, source, pattern = configs[name]
+        module, source, patterns = configs[name]
         status = "Completed"
-        paths = sorted(glob(pattern))
+        paths = sorted({file for pattern in patterns for file in glob(pattern)})
         logging.info("Starting %s for %d archive files", name, len(paths))
         if not paths:
             status = "No matching archives"
@@ -108,10 +108,16 @@ def main():
     raw_configs = json.loads(args.config.read_text())
     configs = {}
     for name, config in raw_configs.items():
-        path, source = config["path"], config["source"]
-        if name not in PARSERS or not Path(path).is_absolute() or not source.strip():
-            parser.error("Use a supported parser, absolute archive path or glob, and nonempty source")
-        configs[name] = (load_module(parser, name, ("parse", "adapt")), source, path)
+        source = config.get("source")
+        paths = config.get("paths") if "paths" in config else [config.get("path")]
+        if (
+            name not in PARSERS or not isinstance(source, str) or not source.strip()
+            or ("path" in config and "paths" in config)
+            or not isinstance(paths, list) or not paths
+            or any(not isinstance(path, str) or not Path(path).is_absolute() for path in paths)
+        ):
+            parser.error("Use a supported parser, absolute archive paths or globs, and a nonempty source")
+        configs[name] = (load_module(parser, name, ("parse", "adapt")), source, paths)
     database = os.environ.get("LOG_DATABASE_URL")
     if not database:
         parser.error("Set LOG_DATABASE_URL to the writer connection")

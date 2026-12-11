@@ -18,7 +18,7 @@ MONITORED_UNITS = (
     "rsyslog.service", "postgresql.service", "endy-agent-receiver.service",
 )
 DATASETS = ("2FA", "ksc_events", "mikrotik_events", "agent_events")
-DEFAULT_LOG_FOLDERS = ("/var/log/kaspersky", "/var/log/Microti", "/var/log/mf2")
+DEFAULT_LOG_FOLDERS = ("/var/log/kaspersky", "/var/log/Microti", "/var/log/mf2", "/var/log/endy-agent")
 
 
 def host_status():

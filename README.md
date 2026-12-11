@@ -31,3 +31,7 @@ See the [Endy Log Browser setup](browser/README.md).
 ## Collect endpoint events with the Endy Agent
 
 See the [Endy Agent setup](ingestion/ENDY-AGENT.md).
+
+## Archive logs by source and day
+
+See the [daily archive setup](ingestion/DAILY-ARCHIVES.md).
