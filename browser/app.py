@@ -90,6 +90,14 @@ def csv_download(connection, query, params, columns, filename):
         raise
 
 
+def archive_request(payload):
+    result = subprocess.run(
+        ["/usr/bin/sudo", "-n", "/usr/local/sbin/endy-archive-admin"],
+        input=json.dumps(payload), text=True, capture_output=True, timeout=12, check=True,
+    )
+    return json.loads(result.stdout)
+
+
 def create_app():
     app = Flask(__name__)
     database_url = os.environ["BROWSER_DATABASE_URL"]
@@ -102,6 +110,7 @@ def create_app():
     admin_hash = os.getenv("BROWSER_ADMIN_PASSWORD_HASH")
     enabled = set(os.getenv("BROWSER_RESTART_UNITS", "").split())
     parser_state = os.getenv("BROWSER_PARSER_STATE")
+    archive_admin = os.getenv("BROWSER_ARCHIVE_ADMIN") == "1"
     if bool(admin) != bool(admin_hash) or admin == username:
         raise ValueError("Configure a separate admin username and password hash together")
     if not enabled.issubset(ENDY_UNITS) or (enabled and not admin):
@@ -113,7 +122,9 @@ def create_app():
         if request.endpoint == "static":
             return None
         auth = request.authorization
-        admin_route = request.endpoint in {"admin_operations", "restart", "update_schedule", "run_all_parsers"}
+        admin_route = request.endpoint in {
+            "admin_operations", "restart", "update_schedule", "run_all_parsers", "archive_files",
+        }
         if auth and auth.type == "basic":
             supplied_name = (auth.username or "").encode()
             if admin and hmac.compare_digest(supplied_name, admin.encode()):
@@ -286,6 +297,7 @@ def create_app():
             "operations.html", host=host_status(), database=database, folders=folder_sizes(),
             units=units, monitored=MONITORED_UNITS, restart_tokens=restart_tokens,
             admin_configured=bool(admin), admin_page=admin_page, notice=notice,
+            archive_admin=archive_admin,
             live=request.args.get("live") == "1",
             schedules=schedules, parser_labels=PARSERS, intervals=INTERVALS,
             schedule_unavailable=schedule_unavailable,
@@ -300,6 +312,48 @@ def create_app():
     @app.get("/operations/admin")
     def admin_operations():
         return dashboard(admin_page=True)
+
+    @app.route("/operations/admin/archives", methods=["GET", "POST"])
+    def archive_files():
+        if not archive_admin:
+            abort(404)
+        page = request.args.get("page", 1, type=int)
+        if not 1 <= page <= 100000:
+            abort(400)
+        results = []
+        try:
+            if request.method == "POST":
+                selections = request.form.getlist("file")
+                if request.form.get("confirm") != "yes" or not 1 <= len(selections) <= 60:
+                    abort(400, "Select archive files and confirm permanent deletion.")
+                try:
+                    signed = [tokens.loads(value, max_age=600) for value in dict.fromkeys(selections)]
+                except BadData:
+                    abort(403, "Reload the archive list and select the files again.")
+                if any(not isinstance(item, list) or len(item) != 2 or item[0] != "archive"
+                       for item in signed):
+                    abort(403)
+                app.logger.warning("Archive deletion requested by %r for %d files", admin, len(signed))
+                results = archive_request({"action": "delete", "files": [item[1] for item in signed]})["results"]
+                for row in results:
+                    app.logger.warning("Archive deletion by %r: %s/%s/%s: %s", admin,
+                                       row["source"], row["agent"], row["filename"], row["status"])
+                page = 1
+            inventory = archive_request({"action": "list", "page": page})
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+            app.logger.warning("Archive helper request failed (%s)", type(error).__name__)
+            return render_template(
+                "archives.html", files=[], page=page, has_next=False, results=results,
+                error="Archive service is unavailable. If you submitted a deletion, reload to check the remaining files.",
+            ), 503
+
+        files = inventory["files"]
+        for archive in files:
+            archive["token"] = tokens.dumps(["archive", archive["key"]])
+        return render_template(
+            "archives.html", files=files, page=page, has_next=inventory["has_next"],
+            results=results, error=None,
+        )
 
     @app.post("/operations/admin/run-all-parsers")
     def run_all_parsers():

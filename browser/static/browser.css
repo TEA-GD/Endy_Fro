@@ -94,3 +94,8 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .storage-list code { overflow-wrap: anywhere; }
 .storage-tables { margin-top: .8rem; }
 .storage-tables summary { cursor: pointer; margin-bottom: .55rem; }
+
+.archive-choice { display: inline-flex; align-items: flex-start; gap: .5rem; cursor: pointer; }
+.archive-choice input { accent-color: var(--active); }
+.archive-delete { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-top: 1rem; }
+.archive-delete button { color: #ffb8b8; border-color: #a75862; }

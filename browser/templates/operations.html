@@ -16,6 +16,7 @@
         <a class="button" href="{{ url_for('admin_operations') }}">Admin options</a>
       {% elif admin_page %}
         <a class="button" href="{{ url_for('operations') }}">Monitoring</a>
+        {% if archive_admin %}<a class="button" href="{{ url_for('archive_files') }}">Manage archive files</a>{% endif %}
       {% endif %}
     </nav>
   </header>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Archive files · Endy Operations</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Operations</span></a>
+    <nav class="top-nav" aria-label="Portal">
+      <a class="button" href="{{ url_for('admin_operations') }}">Admin options</a>
+    </nav>
+  </header>
+  <main class="operations">
+    <h1>Archive files</h1>
+    {% if results %}
+      <section aria-labelledby="delete-results">
+        <h2 id="delete-results">Deletion results</h2>
+        <ul class="service-list">
+          {% for row in results %}
+            <li><span>{{ row.source }}{% if row.agent %} / {{ row.agent }}{% endif %} / {{ row.filename }}</span>
+              <strong>{{ row.status }}</strong></li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+    {% if error %}
+      <p role="alert">{{ error }}</p>
+    {% elif files %}
+      <p>Select dated archives to delete permanently. Their imported events remain in PostgreSQL.</p>
+      <form method="post" action="{{ url_for('archive_files') }}">
+        <div class="panel scroll" tabindex="0" role="region" aria-label="Archive files">
+          <table>
+            <thead><tr><th>File</th><th>Source</th><th>Date (UTC)</th><th>Disk space</th></tr></thead>
+            <tbody>
+              {% for archive in files %}
+                <tr>
+                  <td><label class="archive-choice">
+                    <input type="checkbox" name="file" value="{{ archive.token }}">
+                    <span>{{ archive.filename }}</span>
+                  </label></td>
+                  <td>{{ archive.source }}{% if archive.agent %} / {{ archive.agent }}{% endif %}</td>
+                  <td>{{ archive.date }}</td>
+                  <td>{{ archive.allocated|disk_size }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="archive-delete">
+          <label class="archive-choice">
+            <input type="checkbox" name="confirm" value="yes" required>
+            <span>I confirm permanent deletion of the selected files.</span>
+          </label>
+          <button class="button" type="submit">Delete selected files</button>
+        </div>
+      </form>
+    {% else %}
+      <p>No older daily archives on this page.</p>
+    {% endif %}
+    {% if not error and (page > 1 or has_next) %}
+      <nav class="pagination" aria-label="Archive pages">
+        <span>Page {{ page }}</span>
+        {% if page > 1 %}<a class="button" href="{{ url_for('archive_files', page=page-1) }}">Previous</a>{% endif %}
+        {% if has_next %}<a class="button" href="{{ url_for('archive_files', page=page+1) }}">Next</a>{% endif %}
+      </nav>
+    {% endif %}
+  </main>
+</body>
+</html>

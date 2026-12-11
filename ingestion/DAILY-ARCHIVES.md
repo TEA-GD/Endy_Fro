@@ -122,3 +122,43 @@ The portal's **Storage** section can measure the archive directory when its
 service account can list and traverse it and its per-agent directories.
 Archive creation is separate from retention. Keep or remove older daily files
 according to your retention policy and available disk space.
+
+## Delete selected archives in the portal
+
+This is an optional admin feature. It lists regular daily archive files in
+the four directories above, with their UTC dates and allocated sizes.
+It excludes today's files and the undated `events.log` files. Deletion
+skips files that changed since listing or are detected as open. Imported
+PostgreSQL rows remain in the database. On a server with separate
+`/var/log` and `/` filesystems, this cleanup frees space on `/var/log`.
+
+Install the helper from the trusted Endy checkout as root:
+
+```sh
+sudo install -o root -g root -m 0755 ingestion/archive_admin.py /usr/local/sbin/endy-archive-admin
+sudo visudo -f /etc/sudoers.d/endy-archive-admin
+```
+
+In the sudoers file add this line, using your actual browser service account
+if it differs from `endy-web`. Keep the empty quotes to restrict the grant
+to an invocation without command-line arguments.
+
+```sudoers
+endy-web ALL=(root) NOPASSWD: /usr/local/sbin/endy-archive-admin ""
+```
+
+Add `BROWSER_ARCHIVE_ADMIN=1` to `/etc/endy-log-browser.env`. The portal
+also needs its separate admin login configured. Verify the grant and
+restart only the browser service:
+
+```sh
+sudo visudo -c
+printf '{"action":"list","page":1}\n' |
+  sudo -u endy-web sudo -n /usr/local/sbin/endy-archive-admin
+sudo systemctl restart endy-log-browser
+```
+
+Open **Admin options → Manage archive files**. Select the files to remove,
+check the confirmation box, and click **Delete selected files**. The portal
+reports a result for each file and records the admin's action in the
+browser service journal.
