@@ -123,16 +123,24 @@ service account can list and traverse it and its per-agent directories.
 Archive creation is separate from retention. Keep or remove older daily files
 according to your retention policy and available disk space.
 
-## Delete selected archives in the portal
+## Browse and delete archives in the portal
 
-This is an optional admin feature. It lists regular daily archive files in
-the four directories above, with their UTC dates and allocated sizes.
-It excludes today's files and the undated `events.log` files. Deletion
-skips files that changed since listing or are detected as open. Imported
-PostgreSQL rows remain in the database. On a server with separate
-`/var/log` and `/` filesystems, this cleanup frees space on `/var/log`.
+This admin feature lists daily files in the four archive locations above,
+with source and UTC date filters. It includes today's files, per-PC agent
+archives and any legacy `events.log` files. **Open** previews up to 64 KiB
+from the end of a plain archive or the beginning of a gzip archive.
+Zstandard files are listed with their sizes.
 
-Install the helper from the trusted Endy checkout as root:
+Only older dated files can be selected for deletion. Deletion skips files
+that changed since listing or are detected as open. Imported PostgreSQL
+rows remain in the database. On a server with separate `/var/log` and `/`
+filesystems, this cleanup frees space on `/var/log`.
+
+Install or update the helper from the trusted Endy checkout as root.
+If the portal already manages archives, keep the existing sudoers grant
+and `BROWSER_ARCHIVE_ADMIN=1` setting.
+
+Install the helper and open the sudoers file if you need to add the grant:
 
 ```sh
 sudo install -o root -g root -m 0755 ingestion/archive_admin.py /usr/local/sbin/endy-archive-admin
@@ -158,7 +166,8 @@ printf '{"action":"list","page":1}\n' |
 sudo systemctl restart endy-log-browser
 ```
 
-Open **Admin options → Manage archive files**. Select the files to remove,
+Open **Admin options → Manage archive files**. Filter by source or UTC date
+and click **Open** to read a file. To remove older archives, select them,
 check the confirmation box, and click **Delete selected files**. The portal
 reports a result for each file and records the admin's action in the
 browser service journal.

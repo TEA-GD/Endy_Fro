@@ -99,3 +99,11 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .archive-choice input { accent-color: var(--active); }
 .archive-delete { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-top: 1rem; }
 .archive-delete button { color: #ffb8b8; border-color: #a75862; }
+
+.archive-filters select, .archive-filters input[type="date"] {
+  padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .35rem;
+  background: var(--surface); color: inherit; font: inherit;
+}
+.archive-preview {
+  max-height: 75vh; overflow: auto; padding: 1rem; white-space: pre-wrap; overflow-wrap: anywhere;
+}

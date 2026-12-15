@@ -28,43 +28,70 @@
     {% endif %}
     {% if error %}
       <p role="alert">{{ error }}</p>
-    {% elif files %}
-      <p>Select dated archives to delete permanently. Their imported events remain in PostgreSQL.</p>
-      <form method="post" action="{{ url_for('archive_files') }}">
-        <div class="panel scroll" tabindex="0" role="region" aria-label="Archive files">
-          <table>
-            <thead><tr><th>File</th><th>Source</th><th>Date (UTC)</th><th>Disk space</th></tr></thead>
-            <tbody>
-              {% for archive in files %}
-                <tr>
-                  <td><label class="archive-choice">
-                    <input type="checkbox" name="file" value="{{ archive.token }}">
-                    <span>{{ archive.filename }}</span>
-                  </label></td>
-                  <td>{{ archive.source }}{% if archive.agent %} / {{ archive.agent }}{% endif %}</td>
-                  <td>{{ archive.date }}</td>
-                  <td>{{ archive.allocated|disk_size }}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        <div class="archive-delete">
-          <label class="archive-choice">
-            <input type="checkbox" name="confirm" value="yes" required>
-            <span>I confirm permanent deletion of the selected files.</span>
-          </label>
-          <button class="button" type="submit">Delete selected files</button>
-        </div>
-      </form>
     {% else %}
-      <p>No older daily archives on this page.</p>
+      <form class="log-search archive-filters" method="get" action="{{ url_for('archive_files') }}">
+        <label for="archive-source">Source</label>
+        <select id="archive-source" name="source">
+          <option value="">All systems</option>
+          {% for item in sources %}
+            <option{% if source == item %} selected{% endif %}>{{ item }}</option>
+          {% endfor %}
+        </select>
+        <label for="archive-day">Date (UTC)</label>
+        <input id="archive-day" name="day" type="date" value="{{ day or '' }}">
+        <button class="button" type="submit">Filter</button>
+        {% if source or day %}<a class="button" href="{{ url_for('archive_files') }}">Clear</a>{% endif %}
+      </form>
+      {% if files %}
+        {% set deletable = files|selectattr('token')|list %}
+        <form method="post" action="{{ url_for('archive_files', source=source, day=day, page=page) }}">
+          <div class="panel scroll" tabindex="0" role="region" aria-label="Archive files">
+            <table>
+              <thead><tr><th scope="col">File</th><th scope="col">Source</th><th scope="col">Date (UTC)</th><th scope="col">Disk space</th><th scope="col">View</th></tr></thead>
+              <tbody>
+                {% for archive in files %}
+                  <tr>
+                    <td>
+                      {% if archive.token %}
+                        <label class="archive-choice">
+                          <input type="checkbox" name="file" value="{{ archive.token }}">
+                          <span>{{ archive.filename }}</span>
+                        </label>
+                      {% else %}{{ archive.filename }}{% endif %}
+                    </td>
+                    <td>{{ archive.source }}{% if archive.agent %} / {{ archive.agent }}{% endif %}</td>
+                    <td>{{ archive.date or 'Undated' }}</td>
+                    <td>{{ archive.allocated|disk_size }}</td>
+                    <td>
+                      {% if archive.preview_token %}
+                        <a class="button" href="{{ url_for('archive_preview', file=archive.preview_token, source=source, day=day, page=page) }}"
+                          aria-label="View {{ archive.source }} {{ archive.filename }}">Open</a>
+                      {% else %}<span class="secondary">Unavailable</span>{% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if deletable %}
+            <div class="archive-delete">
+              <label class="archive-choice">
+                <input type="checkbox" name="confirm" value="yes" required>
+                <span>I confirm permanent deletion of the selected files.</span>
+              </label>
+              <button class="button" type="submit">Delete selected files</button>
+            </div>
+          {% endif %}
+        </form>
+      {% else %}
+        <p>No archive files match these filters.</p>
+      {% endif %}
     {% endif %}
     {% if not error and (page > 1 or has_next) %}
       <nav class="pagination" aria-label="Archive pages">
         <span>Page {{ page }}</span>
-        {% if page > 1 %}<a class="button" href="{{ url_for('archive_files', page=page-1) }}">Previous</a>{% endif %}
-        {% if has_next %}<a class="button" href="{{ url_for('archive_files', page=page+1) }}">Next</a>{% endif %}
+        {% if page > 1 %}<a class="button" href="{{ url_for('archive_files', page=page-1, source=source, day=day) }}">Previous</a>{% endif %}
+        {% if has_next %}<a class="button" href="{{ url_for('archive_files', page=page+1, source=source, day=day) }}">Next</a>{% endif %}
       </nav>
     {% endif %}
   </main>

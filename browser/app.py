@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from io import TextIOWrapper
 from tempfile import SpooledTemporaryFile
 
@@ -123,7 +123,7 @@ def create_app():
             return None
         auth = request.authorization
         admin_route = request.endpoint in {
-            "admin_operations", "restart", "update_schedule", "run_all_parsers", "archive_files",
+            "admin_operations", "restart", "update_schedule", "run_all_parsers", "archive_files", "archive_preview",
         }
         if auth and auth.type == "basic":
             supplied_name = (auth.username or "").encode()
@@ -320,6 +320,13 @@ def create_app():
         page = request.args.get("page", 1, type=int)
         if not 1 <= page <= 100000:
             abort(400)
+        source = request.args.get("source") or None
+        day = request.args.get("day") or None
+        if day:
+            try:
+                day = date.fromisoformat(day).isoformat()
+            except ValueError:
+                abort(400, "Choose a valid UTC date.")
         results = []
         try:
             if request.method == "POST":
@@ -339,7 +346,7 @@ def create_app():
                     app.logger.warning("Archive deletion by %r: %s/%s/%s: %s", admin,
                                        row["source"], row["agent"], row["filename"], row["status"])
                 page = 1
-            inventory = archive_request({"action": "list", "page": page})
+            inventory = archive_request({"action": "list", "page": page, "source": source, "date": day})
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             app.logger.warning("Archive helper request failed (%s)", type(error).__name__)
             return render_template(
@@ -349,11 +356,36 @@ def create_app():
 
         files = inventory["files"]
         for archive in files:
-            archive["token"] = tokens.dumps(["archive", archive["key"]])
+            if archive.get("deletable"):
+                archive["token"] = tokens.dumps(["archive", archive["key"]])
+            if archive.get("previewable"):
+                archive["preview_token"] = tokens.dumps(["archive-preview", archive["key"]])
         return render_template(
             "archives.html", files=files, page=page, has_next=inventory["has_next"],
-            results=results, error=None,
+            results=results, error=None, sources=inventory.get("sources", ()),
+            source=source, day=day,
         )
+
+    @app.get("/operations/admin/archives/view")
+    def archive_preview():
+        if not archive_admin:
+            abort(404)
+        try:
+            reference = tokens.loads(request.args.get("file", ""), max_age=600)
+        except BadData:
+            abort(403, "Reload the archive list and open the file again.")
+        if not isinstance(reference, list) or len(reference) != 2 or reference[0] != "archive-preview":
+            abort(403)
+        try:
+            preview = archive_request({"action": "preview", "file": reference[1]})
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            app.logger.warning("Archive preview failed (%s)", type(error).__name__)
+            preview = {"error": "The archive preview is unavailable."}
+        return render_template(
+            "archive_preview.html", preview=preview,
+            source=request.args.get("source"), day=request.args.get("day"),
+            page=request.args.get("page", 1, type=int),
+        ), 503 if preview.get("error") else 200
 
     @app.post("/operations/admin/run-all-parsers")
     def run_all_parsers():
