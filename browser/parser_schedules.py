@@ -4,8 +4,13 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 
-PARSERS = {"KSCeventsparser": "Kaspersky Security Center", "mikrotik": "MikroTik", "cef": "2FA"}
-INTERVALS = (0, 1, 5, 15, 30, 60, 240, 1440)
+PARSERS = {
+    "KSCeventsparser": "Kaspersky Security Center",
+    "mikrotik": "MikroTik",
+    "cef": "2FA",
+    "agent_archive": "Watcher Agent",
+}
+INTERVALS = (0, 1, 5, 10, 15, 30, 60, 240, 1440)
 
 
 @contextmanager

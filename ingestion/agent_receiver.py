@@ -128,12 +128,13 @@ class EventReceiver(socketserver.BaseRequestHandler):
                         record = normalize_event(event, agent)
                         if self.server.archive_dir is not None:
                             archive_event(self.server.archive_dir, agent, event, received_at)
-                        if connection is None:
-                            connection = psycopg.connect(self.server.database, autocommit=True, connect_timeout=5)
-                            connection.execute("SET synchronous_commit = 'on'")
-                            connection.execute("SET statement_timeout = '5s'")
-                        # A successful autocommit statement finishes before the ACK is sent.
-                        connection.execute(INSERT, record)
+                        if self.server.database is not None:
+                            if connection is None:
+                                connection = psycopg.connect(self.server.database, autocommit=True, connect_timeout=5)
+                                connection.execute("SET synchronous_commit = 'on'")
+                                connection.execute("SET statement_timeout = '5s'")
+                            connection.execute(INSERT, record)
+                        # Archive writes are synced, and live database writes commit, before ACK.
                         pipeline = " PIPELINE64" if index == 0 and envelope.get("request_pipeline") is True else ""
                         transport.sendall(f"ACK {record['event_id']}{pipeline}\n".encode("ascii"))
         except (OSError, ValueError, RecursionError, psycopg.Error) as error:
@@ -181,6 +182,8 @@ class AgentServer(socketserver.ThreadingTCPServer):
         self.agents = agents
         self.auth_mode = auth_mode
         self.archive_dir = archive_dir
+        if database is None and archive_dir is None:
+            raise ValueError("An archive directory is required without a database")
         self.database = database
         self.slots = BoundedSemaphore(max_clients)
         super().__init__(address, EventReceiver)
@@ -238,10 +241,14 @@ def main():
     auth.add_argument("--agent-certs", type=Path, help="JSON object mapping agent IDs to SHA-256 certificate fingerprints")
     parser.add_argument("--client-ca", help="PEM CA certificate for client certificates (required with --agent-certs)")
     parser.add_argument("--archive-dir", type=Path, help="Directory for daily per-agent raw JSON archives")
+    parser.add_argument("--archive-only", action="store_true",
+                        help="Acknowledge durable daily archives and defer database imports")
     parser.add_argument("--max-clients", type=int, default=16)
     args = parser.parse_args()
-    database = os.getenv("LOG_DATABASE_URL")
-    if not database:
+    if args.archive_only and args.archive_dir is None:
+        parser.error("--archive-only requires --archive-dir")
+    database = None if args.archive_only else os.getenv("LOG_DATABASE_URL")
+    if not args.archive_only and not database:
         parser.error("Set LOG_DATABASE_URL to the agent database writer connection")
     if not 1 <= args.port <= 65535 or args.max_clients < 1:
         parser.error("Invalid port or max-clients")

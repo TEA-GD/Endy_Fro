@@ -123,6 +123,62 @@ service account can list and traverse it and its per-agent directories.
 Archive creation is separate from retention. Keep or remove older daily files
 according to your retention policy and available disk space.
 
+## Schedule Watcher Agent database imports
+
+The agent receiver can keep listening and writing UTC daily JSONL files
+while the parser worker imports those files on a schedule. To enable this
+mode on an existing installation:
+
+1. Add this entry to the JSON object in `/etc/endy-parser-sources.json`,
+   or the file specified by the worker's `--config`:
+
+   ```json
+   "agent_archive": {
+     "source": "watcher-agent",
+     "path": "/var/log/endy-agent/agent-*/events-*.jsonl"
+   }
+   ```
+
+2. Give the parser worker read access to the archive directories and files.
+   For the standard `endy-schedule` shared group, the commands below set
+   the group on existing archives and make new directories inherit it.
+   The receiver must create group-readable files and searchable directories.
+   If its unit sets a restrictive umask, use `UMask=0027` in its service.
+
+   ```sh
+   sudo find /var/log/endy-agent -type d -exec chgrp endy-schedule {} + &&
+   sudo find /var/log/endy-agent -type d -exec chmod g+rx,g+s {} + &&
+   sudo find /var/log/endy-agent -type f -name 'events-*.jsonl' -exec chgrp endy-schedule {} + &&
+   sudo find /var/log/endy-agent -type f -name 'events-*.jsonl' -exec chmod g+r {} +
+   ```
+
+3. The scheduled writer needs `INSERT` and `SELECT` on the existing
+   `public.agent_events` table. Grant these to the PostgreSQL role from the
+   parser worker's connection if needed. For example, for the role `endy`:
+
+   ```sh
+   sudo -u postgres psql -X -d endy_logs -c 'GRANT INSERT, SELECT ON public.agent_events TO endy;'
+   ```
+
+4. Append `--archive-only` to the receiver's existing `ExecStart`. Keep
+   its address, port, transport options, and `--archive-dir /var/log/endy-agent`.
+   In this mode it acknowledges events after saving them to disk.
+   Validate the worker configuration and restart the three services:
+
+   ```sh
+   sudo python3 -m json.tool /etc/endy-parser-sources.json >/dev/null &&
+   sudo systemctl daemon-reload &&
+   sudo systemctl restart endy-agent-receiver endy-parser-worker endy-log-browser
+   ```
+
+5. In **Operations → Admin options → Parser schedules**, choose an interval
+   for **Watcher Agent** and click **Save**. **Off** disables automatic
+   imports. **Get new** or **Run all parsers** can still start an import
+   manually. The first import reads existing matching files and
+   deduplicates events already in PostgreSQL by agent and event ID. Later
+   runs resume from the saved file positions. Keep archives you intend
+   to import until the worker finishes reading them.
+
 ## Browse, download, and delete archives in the portal
 
 This admin feature lists daily files in the four archive locations above,
