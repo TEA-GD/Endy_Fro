@@ -123,13 +123,16 @@ service account can list and traverse it and its per-agent directories.
 Archive creation is separate from retention. Keep or remove older daily files
 according to your retention policy and available disk space.
 
-## Browse and delete archives in the portal
+## Browse, download, and delete archives in the portal
 
 This admin feature lists daily files in the four archive locations above,
 with source and UTC date filters. It includes today's files, per-PC agent
 archives and any legacy `events.log` files. **Open** previews up to 64 KiB
 from the end of a plain archive or the beginning of a gzip archive.
-Zstandard files are listed with their sizes.
+**Yesterday (UTC)** filters to the previous UTC day. **Download** streams the
+complete original archive for that day, including gzip and Zstandard files.
+For large transfers, run Gunicorn with threaded workers (for example,
+`--threads 2`) so an active download can outlast the sync worker timeout.
 
 Only older dated files can be selected for deletion. Deletion skips files
 that changed since listing or are detected as open. Imported PostgreSQL

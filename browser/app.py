@@ -4,9 +4,10 @@ import csv
 import hmac
 import json
 import os
+import select
 import subprocess
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import TextIOWrapper
 from tempfile import SpooledTemporaryFile
 
@@ -90,12 +91,47 @@ def csv_download(connection, query, params, columns, filename):
         raise
 
 
+ARCHIVE_COMMAND = ["/usr/bin/sudo", "-n", "/usr/local/sbin/endy-archive-admin"]
+
+
 def archive_request(payload):
     result = subprocess.run(
-        ["/usr/bin/sudo", "-n", "/usr/local/sbin/endy-archive-admin"],
+        ARCHIVE_COMMAND,
         input=json.dumps(payload), text=True, capture_output=True, timeout=12, check=True,
     )
     return json.loads(result.stdout)
+
+
+def stream_archive(key):
+    process = subprocess.Popen(
+        ARCHIVE_COMMAND, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+
+    def close():
+        process.stdout.close()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+    try:
+        with process.stdin as payload:
+            payload.write(json.dumps({"action": "download", "file": key}).encode("ascii"))
+        if not select.select([process.stdout], [], [], 12)[0]:
+            raise TimeoutError("Archive helper did not respond")
+        size = json.loads(process.stdout.readline(128))["size"]
+        if type(size) is not int or size < 0:
+            raise ValueError("Invalid archive length")
+        response = Response(iter(lambda: process.stdout.read(256 * 1024), b""),
+                            mimetype="application/octet-stream")
+        response.content_length = size
+        response.headers.set("Content-Disposition", "attachment", filename=secure_filename(key[2]))
+        response.call_on_close(close)
+        return response
+    except BaseException:
+        close()
+        raise
 
 
 def create_app():
@@ -124,6 +160,7 @@ def create_app():
         auth = request.authorization
         admin_route = request.endpoint in {
             "admin_operations", "restart", "update_schedule", "run_all_parsers", "archive_files", "archive_preview",
+            "archive_download",
         }
         if auth and auth.type == "basic":
             supplied_name = (auth.username or "").encode()
@@ -360,11 +397,29 @@ def create_app():
                 archive["token"] = tokens.dumps(["archive", archive["key"]])
             if archive.get("previewable"):
                 archive["preview_token"] = tokens.dumps(["archive-preview", archive["key"]])
+            if archive.get("downloadable"):
+                archive["download_token"] = tokens.dumps(["archive-download", archive["key"]])
         return render_template(
             "archives.html", files=files, page=page, has_next=inventory["has_next"],
             results=results, error=None, sources=inventory.get("sources", ()),
-            source=source, day=day,
+            source=source, day=day, yesterday=(datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat(),
         )
+
+    @app.get("/operations/admin/archives/download")
+    def archive_download():
+        if not archive_admin:
+            abort(404)
+        try:
+            reference = tokens.loads(request.args.get("file", ""), max_age=600)
+        except BadData:
+            abort(403, "Reload the archive list and select the file again.")
+        if not isinstance(reference, list) or len(reference) != 2 or reference[0] != "archive-download":
+            abort(403)
+        try:
+            return stream_archive(reference[1])
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+            app.logger.warning("Archive download failed (%s)", type(error).__name__)
+            abort(503, "Could not download this archive. Reload the file list and try again.")
 
     @app.get("/operations/admin/archives/view")
     def archive_preview():

@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -I
-"""Privileged, narrowly scoped archive browser and deletion helper for Endy archives."""
+"""Privileged, narrowly scoped archive browser, download, and deletion helper for Endy archives."""
 
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import gzip
 import json
 import os
@@ -76,6 +76,7 @@ def fingerprint(info):
 
 
 def archive_rows(source, agent):
+    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
     with archive_directory(source, agent) as folder, os.scandir(folder) as entries:
         for entry in entries:
             day = archive_day(source, entry.name)
@@ -90,6 +91,7 @@ def archive_rows(source, agent):
                     "source": source, "agent": agent, "filename": entry.name, "date": day,
                     "allocated": info.st_blocks * 512,
                     "deletable": older_archive(source, entry.name),
+                    "downloadable": day == yesterday,
                     "previewable": not entry.name.endswith(".zst"),
                     "key": [source, agent, entry.name, fingerprint(info)],
                 }
@@ -198,6 +200,29 @@ def preview_archive(key):
     }
 
 
+def download_archive(key, output):
+    validate_key(key)
+    source, agent, filename, expected = key
+    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    if archive_day(source, filename) != yesterday:
+        raise ValueError("Only yesterday's UTC archives can be downloaded")
+    with archive_directory(source, agent) as folder:
+        descriptor = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        with os.fdopen(descriptor, "rb") as archive:
+            info = os.fstat(archive.fileno())
+            if not stat.S_ISREG(info.st_mode) or fingerprint(info) != expected:
+                raise ValueError("File changed since it was listed")
+            output.write(json.dumps({"size": info.st_size}).encode("ascii") + b"\n")
+            output.flush()
+            remaining = info.st_size
+            while remaining:
+                chunk = archive.read(min(256 * 1024, remaining))
+                if not chunk:
+                    break
+                output.write(chunk)
+                remaining -= len(chunk)
+
+
 def delete_archives(keys):
     if not isinstance(keys, list) or not 1 <= len(keys) <= PAGE_SIZE:
         raise ValueError("Select between 1 and 60 archive files")
@@ -240,6 +265,9 @@ def main():
         result = list_archives(page, request.get("source"), request.get("date"))
     elif action == "preview":
         result = preview_archive(request.get("file"))
+    elif action == "download":
+        download_archive(request.get("file"), sys.stdout.buffer)
+        return
     elif action == "delete":
         result = delete_archives(request.get("files"))
     else:

@@ -40,6 +40,7 @@
         <label for="archive-day">Date (UTC)</label>
         <input id="archive-day" name="day" type="date" value="{{ day or '' }}">
         <button class="button" type="submit">Filter</button>
+        <a class="button" href="{{ url_for('archive_files', source=source, day=yesterday) }}">Yesterday (UTC)</a>
         {% if source or day %}<a class="button" href="{{ url_for('archive_files') }}">Clear</a>{% endif %}
       </form>
       {% if files %}
@@ -47,7 +48,7 @@
         <form method="post" action="{{ url_for('archive_files', source=source, day=day, page=page) }}">
           <div class="panel scroll" tabindex="0" role="region" aria-label="Archive files">
             <table>
-              <thead><tr><th scope="col">File</th><th scope="col">Source</th><th scope="col">Date (UTC)</th><th scope="col">Disk space</th><th scope="col">View</th></tr></thead>
+              <thead><tr><th scope="col">File</th><th scope="col">Source</th><th scope="col">Date (UTC)</th><th scope="col">Disk space</th><th scope="col">Actions</th></tr></thead>
               <tbody>
                 {% for archive in files %}
                   <tr>
@@ -66,7 +67,14 @@
                       {% if archive.preview_token %}
                         <a class="button" href="{{ url_for('archive_preview', file=archive.preview_token, source=source, day=day, page=page) }}"
                           aria-label="View {{ archive.source }} {{ archive.filename }}">Open</a>
-                      {% else %}<span class="secondary">Unavailable</span>{% endif %}
+                      {% endif %}
+                      {% if archive.download_token %}
+                        <a class="button" href="{{ url_for('archive_download', file=archive.download_token) }}"
+                          aria-label="Download {{ archive.source }} {{ archive.filename }}">Download</a>
+                      {% endif %}
+                      {% if not archive.preview_token and not archive.download_token %}
+                        <span class="secondary">Unavailable</span>
+                      {% endif %}
                     </td>
                   </tr>
                 {% endfor %}
