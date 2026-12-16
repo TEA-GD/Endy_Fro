@@ -357,6 +357,9 @@ def create_app():
         page = request.args.get("page", 1, type=int)
         if not 1 <= page <= 100000:
             abort(400)
+        query = request.args.get("q", "").strip()
+        if len(query) > SEARCH_MAX_LENGTH:
+            abort(400, "Archive search is limited to 200 characters.")
         source = request.args.get("source") or None
         day = request.args.get("day") or None
         if day:
@@ -383,7 +386,9 @@ def create_app():
                     app.logger.warning("Archive deletion by %r: %s/%s/%s: %s", admin,
                                        row["source"], row["agent"], row["filename"], row["status"])
                 page = 1
-            inventory = archive_request({"action": "list", "page": page, "source": source, "date": day})
+            inventory = archive_request({
+                "action": "list", "page": page, "source": source, "date": day, "query": query,
+            })
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             app.logger.warning("Archive helper request failed (%s)", type(error).__name__)
             return render_template(
@@ -402,7 +407,7 @@ def create_app():
         return render_template(
             "archives.html", files=files, page=page, has_next=inventory["has_next"],
             results=results, error=None, sources=inventory.get("sources", ()),
-            source=source, day=day, yesterday=(datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat(),
+            source=source, day=day, q=query, yesterday=(datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat(),
         )
 
     @app.get("/operations/admin/archives/download")
@@ -438,7 +443,7 @@ def create_app():
             preview = {"error": "The archive preview is unavailable."}
         return render_template(
             "archive_preview.html", preview=preview,
-            source=request.args.get("source"), day=request.args.get("day"),
+            source=request.args.get("source"), day=request.args.get("day"), q=request.args.get("q"),
             page=request.args.get("page", 1, type=int),
         ), 503 if preview.get("error") else 200
 

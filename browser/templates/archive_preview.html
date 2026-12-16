@@ -10,7 +10,7 @@
   <header class="masthead">
     <a class="brand" href="{{ url_for('operations') }}">Endy <span>Operations</span></a>
     <nav class="top-nav" aria-label="Portal">
-      <a class="button" href="{{ url_for('archive_files', source=source, day=day, page=page) }}">Archive files</a>
+      <a class="button" href="{{ url_for('archive_files', source=source, q=q or none, day=day, page=page) }}">Archive files</a>
     </nav>
   </header>
   <main class="operations">

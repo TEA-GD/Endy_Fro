@@ -30,6 +30,9 @@
       <p role="alert">{{ error }}</p>
     {% else %}
       <form class="log-search archive-filters" method="get" action="{{ url_for('archive_files') }}">
+        <label for="archive-search">Search by source</label>
+        <input id="archive-search" name="q" type="search" maxlength="200" value="{{ q or '' }}"
+          placeholder="System or agent name">
         <label for="archive-source">Source</label>
         <select id="archive-source" name="source">
           <option value="">All systems</option>
@@ -40,12 +43,12 @@
         <label for="archive-day">Date (UTC)</label>
         <input id="archive-day" name="day" type="date" value="{{ day or '' }}">
         <button class="button" type="submit">Filter</button>
-        <a class="button" href="{{ url_for('archive_files', source=source, day=yesterday) }}">Yesterday (UTC)</a>
-        {% if source or day %}<a class="button" href="{{ url_for('archive_files') }}">Clear</a>{% endif %}
+        <a class="button" href="{{ url_for('archive_files', source=source, q=q or none, day=yesterday) }}">Yesterday (UTC)</a>
+        {% if source or day or q %}<a class="button" href="{{ url_for('archive_files') }}">Clear</a>{% endif %}
       </form>
       {% if files %}
         {% set deletable = files|selectattr('token')|list %}
-        <form method="post" action="{{ url_for('archive_files', source=source, day=day, page=page) }}">
+        <form method="post" action="{{ url_for('archive_files', source=source, q=q or none, day=day, page=page) }}">
           <div class="panel scroll" tabindex="0" role="region" aria-label="Archive files">
             <table>
               <thead><tr><th scope="col">File</th><th scope="col">Source</th><th scope="col">Date (UTC)</th><th scope="col">Disk space</th><th scope="col">Actions</th></tr></thead>
@@ -65,7 +68,7 @@
                     <td>{{ archive.allocated|disk_size }}</td>
                     <td>
                       {% if archive.preview_token %}
-                        <a class="button" href="{{ url_for('archive_preview', file=archive.preview_token, source=source, day=day, page=page) }}"
+                        <a class="button" href="{{ url_for('archive_preview', file=archive.preview_token, source=source, q=q or none, day=day, page=page) }}"
                           aria-label="View {{ archive.source }} {{ archive.filename }}">Open</a>
                       {% endif %}
                       {% if archive.download_token %}
@@ -98,8 +101,8 @@
     {% if not error and (page > 1 or has_next) %}
       <nav class="pagination" aria-label="Archive pages">
         <span>Page {{ page }}</span>
-        {% if page > 1 %}<a class="button" href="{{ url_for('archive_files', page=page-1, source=source, day=day) }}">Previous</a>{% endif %}
-        {% if has_next %}<a class="button" href="{{ url_for('archive_files', page=page+1, source=source, day=day) }}">Next</a>{% endif %}
+        {% if page > 1 %}<a class="button" href="{{ url_for('archive_files', page=page-1, source=source, q=q or none, day=day) }}">Previous</a>{% endif %}
+        {% if has_next %}<a class="button" href="{{ url_for('archive_files', page=page+1, source=source, q=q or none, day=day) }}">Next</a>{% endif %}
       </nav>
     {% endif %}
   </main>

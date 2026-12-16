@@ -97,11 +97,14 @@ def archive_rows(source, agent):
                 }
 
 
-def list_archives(page, selected_source=None, day=None):
+def list_archives(page, selected_source=None, day=None, query=""):
     if selected_source is not None and selected_source not in ROOTS:
         raise ValueError("Invalid archive source")
     if day is not None and date.fromisoformat(day).isoformat() != day:
         raise ValueError("Invalid archive date")
+    if not isinstance(query, str) or len(query) > 200:
+        raise ValueError("Invalid archive search")
+    query = query.strip().casefold()
     records = []
     for source, path in ROOTS.items():
         if selected_source and source != selected_source:
@@ -115,6 +118,8 @@ def list_archives(page, selected_source=None, day=None):
                 finally:
                     os.close(root)
             for agent in agents:
+                if query and query not in source.casefold() and query not in agent.casefold():
+                    continue
                 try:
                     records.extend(row for row in archive_rows(source, agent) if not day or row["date"] == day)
                 except (FileNotFoundError, NotADirectoryError):
@@ -262,7 +267,9 @@ def main():
         page = request.get("page", 1)
         if type(page) is not int or not 1 <= page <= 100000:
             raise ValueError("Invalid page")
-        result = list_archives(page, request.get("source"), request.get("date"))
+        result = list_archives(
+            page, request.get("source"), request.get("date"), request.get("query", ""),
+        )
     elif action == "preview":
         result = preview_archive(request.get("file"))
     elif action == "download":
