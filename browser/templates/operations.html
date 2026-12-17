@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% if live and not admin_page %}<meta http-equiv="refresh" content="10">{% endif %}
-  <title>Управление Endy</title>
+  <title>Управление GD426-Мечта</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Управление</span></a>
+    <a class="brand" href="{{ url_for('operations') }}">GD426-Мечта <span>Управление</span></a>
     <nav class="top-nav" aria-label="Портал">
       <a class="button" href="{{ url_for('index') }}">Просмотр таблиц</a>
       {% if admin_configured and not admin_page %}
@@ -136,7 +136,7 @@
         </table>
       </div>
       {% else %}
-        <p>{{ 'Таблицы событий Endy недоступны для чтения.' if database else 'PostgreSQL недоступен.' }}</p>
+        <p>{{ 'Таблицы событий GD426-Мечта недоступны для чтения.' if database else 'PostgreSQL недоступен.' }}</p>
       {% endif %}
     </section>
   </main>

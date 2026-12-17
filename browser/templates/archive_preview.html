@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Просмотр архива · Управление Endy</title>
+  <title>Просмотр архива · Управление GD426-Мечта</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Управление</span></a>
+    <a class="brand" href="{{ url_for('operations') }}">GD426-Мечта <span>Управление</span></a>
     <nav class="top-nav" aria-label="Портал">
       <a class="button" href="{{ url_for('archive_files', source=source, q=q or none, day=day, page=page) }}">Архивные файлы</a>
     </nav>

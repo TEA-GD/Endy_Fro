@@ -200,7 +200,7 @@ def create_app():
                 return None
         realm = "Endy Operations Admin" if admin_route else "Endy Log Browser"
         return Response(
-            "Войдите в Endy.", 401,
+            "Войдите в «GD426-Мечта».", 401,
             {"WWW-Authenticate": f'Basic realm="{realm}", charset="UTF-8"'},
         )
 
