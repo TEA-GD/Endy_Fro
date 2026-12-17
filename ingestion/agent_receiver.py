@@ -2,7 +2,6 @@
 
 import argparse
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import hmac
 from ipaddress import IPv4Address
@@ -80,6 +79,8 @@ def normalize_event(event, agent):
 
 
 def archive_event(root, agent, event, received_at):
+    import fcntl
+
     # Prefix the validated ID so even "." and ".." remain ordinary directory names.
     folder = root / f"agent-{agent}"
     folder.mkdir(mode=0o750, exist_ok=True)
