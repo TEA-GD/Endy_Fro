@@ -6,6 +6,7 @@ partial class ReviewForm
     private ComboBox source = null!, filter = null!, verdict = null!;
     private TextBox search = null!, notes = null!, sample = null!;
     private ComboBox device = null!;
+    private Button details = null!;
     private Button import = null!, save = null!;
     private Label status = null!;
 
@@ -20,6 +21,7 @@ partial class ReviewForm
         notes = new TextBox();
         sample = new TextBox();
         import = new Button();
+        details = new Button();
         save = new Button();
         status = new Label();
         SuspendLayout();
@@ -83,14 +85,19 @@ partial class ReviewForm
         save.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
         save.Text = "Save verdict";
         save.Click += SaveClick;
-        status.SetBounds(12, 593, 996, 24);
+        details.SetBounds(12, 590, 164, 28);
+        details.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+        details.Text = "View all observations";
+        details.Click += ShowObservations;
+
+        status.SetBounds(186, 593, 822, 24);
         status.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
         AutoScaleMode = AutoScaleMode.Font;
         ClientSize = new System.Drawing.Size(1020, 626);
         MinimumSize = new System.Drawing.Size(850, 460);
         Text = "Endy Analyser";
-        Controls.AddRange(new Control[] { source, import, filter, search, device, grid, sample, verdict, notes, save, status });
+        Controls.AddRange(new Control[] { source, import, filter, search, device, grid, sample, verdict, notes, save, details, status });
         ResumeLayout(false);
         PerformLayout();
     }

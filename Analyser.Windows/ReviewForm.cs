@@ -96,6 +96,14 @@ public partial class ReviewForm : Form
         notes.Text = group?.Notes ?? "";
         verdict.SelectedItem = group?.Verdict ?? "Unreviewed";
         save.Enabled = group is not null && import.Enabled;
+        details.Enabled = group is not null;
+    }
+
+    private void ShowObservations(object? sender, EventArgs e)
+    {
+        if (grid.CurrentRow?.DataBoundItem is not EventGroup group) return;
+        using var window = new ObservationsForm(group);
+        window.ShowDialog(this);
     }
 
     private void SaveClick(object? sender, EventArgs e)

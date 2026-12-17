@@ -15,6 +15,7 @@ public sealed class EventGroup
     public string Sample { get; set; } = "";
     public HashSet<string> Observations { get; set; } = [];
     public Dictionary<string, HashSet<string>> Devices { get; set; } = [];
+    public Dictionary<string, string> ObservationDetails { get; set; } = [];
     public int Count => Observations.Count;
 }
 
@@ -179,6 +180,10 @@ internal static class ReviewStore
                     group.Devices[device] = observations = [];
                 observations.Add(identity);
             }
+            // Reimports also recover details for observations saved by older versions.
+            if (!group.ObservationDetails.ContainsKey(identity))
+                group.ObservationDetails.Add(identity, JsonSerializer.Serialize(row));
+
             if (group.Observations.Add(identity)) added++; else repeated++;
         }
         return (added, repeated, rejected);
