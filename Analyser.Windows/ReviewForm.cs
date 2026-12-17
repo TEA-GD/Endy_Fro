@@ -18,6 +18,7 @@ public partial class ReviewForm : Form
             import.Enabled = false;
             return;
         }
+        RefreshDevices();
         RefreshGrid();
         status.Text = ReviewStore.FilePath;
     }
@@ -46,6 +47,7 @@ public partial class ReviewForm : Form
                 return (updated, added, repeated, rejected);
             });
             groups = result.updated;
+            RefreshDevices();
             RefreshGrid();
             status.Text = $"Added {result.added:N0}   ·   Already imported {result.repeated:N0}   ·   Rejected {result.rejected:N0}";
         }
@@ -55,13 +57,34 @@ public partial class ReviewForm : Form
 
     private void FilterChanged(object? sender, EventArgs e) => RefreshGrid();
 
+    private sealed record DeviceChoice(string Key, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private void RefreshDevices()
+    {
+        string previous = (device.SelectedItem as DeviceChoice)?.Key ?? "";
+        var choices = groups.Values.SelectMany(group => group.Devices)
+            .GroupBy(entry => entry.Key, StringComparer.Ordinal)
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new DeviceChoice(pair.Key,
+                $"{pair.Key} ({pair.Sum(entry => entry.Value.Count):N0})"));
+        var all = choices.Prepend(new DeviceChoice("", "All devices")).ToList();
+        device.DataSource = all;
+        device.SelectedIndex = Math.Max(0, all.FindIndex(choice => choice.Key == previous));
+    }
+
     private void RefreshGrid()
     {
         string query = search.Text.Trim();
+        string selectedDevice = (device.SelectedItem as DeviceChoice)?.Key ?? "";
         grid.DataSource = groups.Values.Where(group =>
+            (selectedDevice.Length == 0 || group.Devices.ContainsKey(selectedDevice)) &&
             (filter.SelectedIndex <= 0 || group.Verdict == filter.Text) &&
             (group.Summary.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             group.Source.Contains(query, StringComparison.OrdinalIgnoreCase)))
+             group.Source.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             group.Devices.Keys.Any(key => key.Contains(query, StringComparison.OrdinalIgnoreCase))))
             .OrderByDescending(group => group.Count).ThenBy(group => group.Summary).ToList();
         SelectionChanged(null, EventArgs.Empty);
     }

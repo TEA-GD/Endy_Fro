@@ -14,6 +14,7 @@ public sealed class EventGroup
     public string? ReviewedAt { get; set; }
     public string Sample { get; set; } = "";
     public HashSet<string> Observations { get; set; } = [];
+    public Dictionary<string, HashSet<string>> Devices { get; set; } = [];
     public int Count => Observations.Count;
 }
 
@@ -163,6 +164,20 @@ internal static class ReviewStore
                     Sample = JsonSerializer.Serialize(row, new JsonSerializerOptions { WriteIndented = true }),
                 };
                 groups.Add(key, group);
+            }
+            // Pair addresses only with names describing the same endpoint.
+            var (deviceName, address) = source switch
+            {
+                "Agent events" => (Get("host", "source_domain_name"), Get("source_ip")),
+                "Kaspersky" => (Get("endpoint_name"), Get("endpoint_ip")),
+                _ => (Get("endpoint_name", "device_name"), Get("endpoint_ip", "device_ip")),
+            };
+            if (deviceName.Length > 0 && System.Net.IPAddress.TryParse(address, out var ip))
+            {
+                string device = $"{deviceName.TrimEnd('.').ToLowerInvariant()} | {ip}";
+                if (!group.Devices.TryGetValue(device, out var observations))
+                    group.Devices[device] = observations = [];
+                observations.Add(identity);
             }
             if (group.Observations.Add(identity)) added++; else repeated++;
         }

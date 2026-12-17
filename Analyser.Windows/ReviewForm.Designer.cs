@@ -5,6 +5,7 @@ partial class ReviewForm
     private DataGridView grid = null!;
     private ComboBox source = null!, filter = null!, verdict = null!;
     private TextBox search = null!, notes = null!, sample = null!;
+    private ComboBox device = null!;
     private Button import = null!, save = null!;
     private Label status = null!;
 
@@ -12,6 +13,7 @@ partial class ReviewForm
     {
         grid = new DataGridView();
         source = new ComboBox();
+        device = new ComboBox();
         filter = new ComboBox();
         verdict = new ComboBox();
         search = new TextBox();
@@ -35,10 +37,16 @@ partial class ReviewForm
         filter.Items.AddRange(new object[] { "All verdicts", "Unreviewed", "Safe", "Unsafe" });
         filter.AccessibleName = "Filter by verdict";
         filter.SelectedIndexChanged += FilterChanged;
-        search.SetBounds(464, 12, 544, 28);
-        search.PlaceholderText = "Search event groups";
+        search.SetBounds(464, 12, 280, 28);
+        search.PlaceholderText = "Search events, name or IP";
         search.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         search.TextChanged += FilterChanged;
+
+        device.SetBounds(756, 12, 252, 28);
+        device.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        device.DropDownStyle = ComboBoxStyle.DropDownList;
+        device.AccessibleName = "Device by name and IP";
+        device.SelectedIndexChanged += FilterChanged;
 
         grid.SetBounds(12, 50, 996, 345);
         grid.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
@@ -80,9 +88,9 @@ partial class ReviewForm
 
         AutoScaleMode = AutoScaleMode.Font;
         ClientSize = new System.Drawing.Size(1020, 626);
-        MinimumSize = new System.Drawing.Size(700, 460);
+        MinimumSize = new System.Drawing.Size(850, 460);
         Text = "Endy Analyser";
-        Controls.AddRange(new Control[] { source, import, filter, search, grid, sample, verdict, notes, save, status });
+        Controls.AddRange(new Control[] { source, import, filter, search, device, grid, sample, verdict, notes, save, status });
         ResumeLayout(false);
         PerformLayout();
     }
