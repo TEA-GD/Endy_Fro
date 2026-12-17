@@ -1,0 +1,121 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.VisualBasic.FileIO;
+
+namespace Endy.Analyser;
+
+public sealed class EventGroup
+{
+    public string Source { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public string Verdict { get; set; } = "Unreviewed";
+    public string Notes { get; set; } = "";
+    public string? ReviewedAt { get; set; }
+    public string Sample { get; set; } = "";
+    public HashSet<string> Observations { get; set; } = [];
+    public int Count => Observations.Count;
+}
+
+internal static class ReviewStore
+{
+    internal static readonly string FilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "EndyAnalyser", "windows-review.json");
+
+    internal static Dictionary<string, EventGroup> Load(string path) =>
+        File.Exists(path)
+            ? JsonSerializer.Deserialize<Dictionary<string, EventGroup>>(File.ReadAllText(path)) ?? []
+            : [];
+
+    internal static void Save(string path, Dictionary<string, EventGroup> groups)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(groups));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+
+    internal static (int Added, int Repeated, int Rejected) Import(
+        string file, string source, Dictionary<string, EventGroup> groups)
+    {
+        string header;
+        using (var reader = new StreamReader(file, new UTF8Encoding(false, true)))
+            header = reader.ReadLine() ?? "";
+        using var parser = new TextFieldParser(file, new UTF8Encoding(false, true), detectEncoding: true);
+        parser.HasFieldsEnclosedInQuotes = true;
+        parser.SetDelimiters(header.Count(character => character == ';') >
+            header.Count(character => character == ',') ? ";" : ",");
+        return ReadRows(parser, parser.ReadFields() ?? [], source, groups);
+    }
+
+    private static (int, int, int) ReadRows(TextFieldParser parser, string[] header,
+        string source, Dictionary<string, EventGroup> groups)
+    {
+        if (!header.Any(field => field.Equals("event_type", StringComparison.OrdinalIgnoreCase) ||
+                                 field.Equals("event_code", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Choose an Endy CSV export with event column headers.");
+        int added = 0, repeated = 0, rejected = 0;
+        while (!parser.EndOfData)
+        {
+            string[]? values;
+            try { values = parser.ReadFields(); }
+            catch (MalformedLineException) { rejected++; continue; }
+            if (values is null || values.Length != header.Length) { rejected++; continue; }
+            var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < header.Length; i++) row[header[i]] = values[i];
+
+            string Get(params string[] names) => names.Select(name => row.GetValueOrDefault(name))
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
+
+            string host = Get("endpoint_name", "host");
+            string type = Get("event_code", "event_type", "event_name");
+            string program = Get("executable", "Путь к приложению", "process_name", "application");
+            string target = Get("destination_ip", "destination_host", "dst", "dhost");
+            string port = Get("destination_port", "dpt");
+            string protocol = Get("protocol", "proto").ToUpperInvariant();
+            string outcome = Get("outcome", "Результат", "Описание результата");
+            string message = Get("message");
+            if (type.Length == 0) { rejected++; continue; }
+
+            string[] fields = source switch
+            {
+                "Kaspersky" => [host, type, program, Get("Объект", "Название объекта"),
+                    Get("Запрашиваемый веб-адрес"), Get("Пользователь"), outcome, message],
+                "2FA" => [host, type, Get("source_ip", "src"), Get("username", "duser"), outcome, message],
+                _ when host.Length > 0 && target.Length > 0 && port.Length > 0 && protocol.Length > 0 =>
+                    [host, type, target, port, protocol, program, outcome],
+                _ when host.Length > 0 && program.Length > 0 && type.Contains("PROCESS", StringComparison.OrdinalIgnoreCase) =>
+                    [host, type, program, outcome],
+                _ => [host, type, target, port, protocol, program, outcome, message],
+            };
+            string key = Hash(new[] { source }.Concat(fields));
+            string eventId = Get("event_id");
+            string identity = eventId.Length > 0
+                ? Hash(new[] { host, eventId })
+                : Hash(row.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                    .SelectMany(pair => new[] { pair.Key.ToLowerInvariant(), pair.Value }));
+            if (!groups.TryGetValue(key, out EventGroup? group))
+            {
+                group = new EventGroup
+                {
+                    Source = source, Summary = string.Join("  ·  ", fields.Where(field => field.Length > 0)),
+                    Sample = JsonSerializer.Serialize(row, new JsonSerializerOptions { WriteIndented = true }),
+                };
+                groups.Add(key, group);
+            }
+            if (group.Observations.Add(identity)) added++; else repeated++;
+        }
+        return (added, repeated, rejected);
+    }
+
+    private static string Hash(IEnumerable<string> values) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(values)));
+}

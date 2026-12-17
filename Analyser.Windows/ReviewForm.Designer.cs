@@ -1,0 +1,89 @@
+namespace Endy.Analyser;
+
+partial class ReviewForm
+{
+    private DataGridView grid = null!;
+    private ComboBox source = null!, filter = null!, verdict = null!;
+    private TextBox search = null!, notes = null!, sample = null!;
+    private Button import = null!, save = null!;
+    private Label status = null!;
+
+    private void InitializeComponent()
+    {
+        grid = new DataGridView();
+        source = new ComboBox();
+        filter = new ComboBox();
+        verdict = new ComboBox();
+        search = new TextBox();
+        notes = new TextBox();
+        sample = new TextBox();
+        import = new Button();
+        save = new Button();
+        status = new Label();
+        SuspendLayout();
+
+        source.SetBounds(12, 12, 142, 28);
+        source.DropDownStyle = ComboBoxStyle.DropDownList;
+        source.Items.AddRange(new object[] { "Agent events", "Kaspersky", "MikroTik", "2FA" });
+        source.AccessibleName = "CSV source";
+        import.SetBounds(162, 11, 142, 28);
+        import.Text = "Import CSV…";
+        import.Click += ImportClick;
+
+        filter.SetBounds(320, 12, 132, 28);
+        filter.DropDownStyle = ComboBoxStyle.DropDownList;
+        filter.Items.AddRange(new object[] { "All verdicts", "Unreviewed", "Safe", "Unsafe" });
+        filter.AccessibleName = "Filter by verdict";
+        filter.SelectedIndexChanged += FilterChanged;
+        search.SetBounds(464, 12, 544, 28);
+        search.PlaceholderText = "Search event groups";
+        search.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        search.TextChanged += FilterChanged;
+
+        grid.SetBounds(12, 50, 996, 345);
+        grid.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        grid.ReadOnly = true;
+        grid.AllowUserToAddRows = false;
+        grid.AllowUserToDeleteRows = false;
+        grid.MultiSelect = false;
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        grid.AutoGenerateColumns = false;
+        grid.Columns.AddRange(
+            new DataGridViewTextBoxColumn { HeaderText = "Source", DataPropertyName = "Source", Width = 115 },
+            new DataGridViewTextBoxColumn { HeaderText = "Event group", DataPropertyName = "Summary",
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill },
+            new DataGridViewTextBoxColumn { HeaderText = "Count", DataPropertyName = "Count", Width = 70 },
+            new DataGridViewTextBoxColumn { HeaderText = "Verdict", DataPropertyName = "Verdict", Width = 105 });
+        grid.SelectionChanged += SelectionChanged;
+
+        sample.SetBounds(12, 408, 996, 132);
+        sample.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        sample.Multiline = true;
+        sample.ReadOnly = true;
+        sample.ScrollBars = ScrollBars.Vertical;
+        sample.AccessibleName = "Sample event";
+
+        verdict.SetBounds(12, 551, 142, 28);
+        verdict.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+        verdict.DropDownStyle = ComboBoxStyle.DropDownList;
+        verdict.Items.AddRange(new object[] { "Unreviewed", "Safe", "Unsafe" });
+        verdict.AccessibleName = "Selected group verdict";
+        notes.SetBounds(162, 551, 704, 28);
+        notes.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        notes.PlaceholderText = "Analyst notes";
+        save.SetBounds(876, 550, 132, 28);
+        save.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+        save.Text = "Save verdict";
+        save.Click += SaveClick;
+        status.SetBounds(12, 593, 996, 24);
+        status.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        AutoScaleMode = AutoScaleMode.Font;
+        ClientSize = new System.Drawing.Size(1020, 626);
+        MinimumSize = new System.Drawing.Size(700, 460);
+        Text = "Endy Analyser";
+        Controls.AddRange(new Control[] { source, import, filter, search, grid, sample, verdict, notes, save, status });
+        ResumeLayout(false);
+        PerformLayout();
+    }
+}

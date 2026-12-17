@@ -1,0 +1,95 @@
+namespace Endy.Analyser;
+
+public partial class ReviewForm : Form
+{
+    private Dictionary<string, EventGroup> groups = [];
+
+    public ReviewForm()
+    {
+        InitializeComponent();
+        if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime)
+            return;
+        source.SelectedIndex = 0;
+        filter.SelectedIndex = 0;
+        try { groups = ReviewStore.Load(ReviewStore.FilePath); }
+        catch (Exception error)
+        {
+            MessageBox.Show(this, "Could not read your local review file. " + error.Message, Text);
+            import.Enabled = false;
+            return;
+        }
+        RefreshGrid();
+        status.Text = ReviewStore.FilePath;
+    }
+
+    private async void ImportClick(object? sender, EventArgs e)
+    {
+        using var picker = new OpenFileDialog { Filter = "CSV files (*.csv)|*.csv", Multiselect = true };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        string dataset = source.Text;
+        import.Enabled = save.Enabled = false;
+        status.Text = "Importing CSV files…";
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                var updated = ReviewStore.Load(ReviewStore.FilePath);
+                int added = 0, repeated = 0, rejected = 0;
+                foreach (string filename in picker.FileNames)
+                {
+                    var counts = ReviewStore.Import(filename, dataset, updated);
+                    added += counts.Added;
+                    repeated += counts.Repeated;
+                    rejected += counts.Rejected;
+                }
+                ReviewStore.Save(ReviewStore.FilePath, updated);
+                return (updated, added, repeated, rejected);
+            });
+            groups = result.updated;
+            RefreshGrid();
+            status.Text = $"Added {result.added:N0}   ·   Already imported {result.repeated:N0}   ·   Rejected {result.rejected:N0}";
+        }
+        catch (Exception error) { MessageBox.Show(this, error.Message, "Import failed"); }
+        finally { import.Enabled = true; SelectionChanged(null, EventArgs.Empty); }
+    }
+
+    private void FilterChanged(object? sender, EventArgs e) => RefreshGrid();
+
+    private void RefreshGrid()
+    {
+        string query = search.Text.Trim();
+        grid.DataSource = groups.Values.Where(group =>
+            (filter.SelectedIndex <= 0 || group.Verdict == filter.Text) &&
+            (group.Summary.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             group.Source.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(group => group.Count).ThenBy(group => group.Summary).ToList();
+        SelectionChanged(null, EventArgs.Empty);
+    }
+
+    private void SelectionChanged(object? sender, EventArgs e)
+    {
+        var group = grid.CurrentRow?.DataBoundItem as EventGroup;
+        sample.Text = (group?.Sample ?? "").ReplaceLineEndings(Environment.NewLine);
+        notes.Text = group?.Notes ?? "";
+        verdict.SelectedItem = group?.Verdict ?? "Unreviewed";
+        save.Enabled = group is not null && import.Enabled;
+    }
+
+    private void SaveClick(object? sender, EventArgs e)
+    {
+        if (grid.CurrentRow?.DataBoundItem is not EventGroup group) return;
+        var previous = (group.Verdict, group.Notes, group.ReviewedAt);
+        group.Verdict = verdict.Text;
+        group.Notes = notes.Text;
+        group.ReviewedAt = DateTimeOffset.UtcNow.ToString("O");
+        try { ReviewStore.Save(ReviewStore.FilePath, groups); }
+        catch (Exception error)
+        {
+            (group.Verdict, group.Notes, group.ReviewedAt) = previous;
+            MessageBox.Show(this, error.Message, "Could not save verdict");
+            return;
+        }
+        status.Text = $"Saved {group.Verdict} verdict.";
+        RefreshGrid();
+    }
+}
