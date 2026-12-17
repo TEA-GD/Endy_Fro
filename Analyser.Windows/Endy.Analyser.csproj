@@ -9,5 +9,9 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="../analyser/sample-agent-events.csv" Link="sample-agent-events.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="parse_archive.py" Link="Parsers/parse_archive.py" TargetPath="Parsers/parse_archive.py"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../ingestion/cef.py;../ingestion/KSCeventsparser.py;../ingestion/mikrotik.py;../ingestion/agent_archive.py;../ingestion/agent_receiver.py;../ingestion/EndyAgentEvents.py"
+          Link="Parsers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

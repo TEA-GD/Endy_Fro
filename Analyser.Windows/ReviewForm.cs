@@ -24,11 +24,11 @@ public partial class ReviewForm : Form
 
     private async void ImportClick(object? sender, EventArgs e)
     {
-        using var picker = new OpenFileDialog { Filter = "CSV files (*.csv)|*.csv", Multiselect = true };
+        using var picker = new OpenFileDialog { Filter = "Endy logs (*.csv;*.log;*.jsonl;*.gz)|*.csv;*.log;*.jsonl;*.gz", Multiselect = true };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         string dataset = source.Text;
         import.Enabled = save.Enabled = false;
-        status.Text = "Importing CSV files…";
+        status.Text = "Importing log files…";
         try
         {
             var result = await Task.Run(() =>

@@ -31,3 +31,16 @@ dotnet publish .\Endy.Analyser.csproj -c Release -r win-x64 --self-contained tru
 ```
 
 Find the executable under `bin\Release\net8.0-windows\win-x64\publish`.
+
+## Import raw Endy archives
+
+Install Python 3.11 or later with the Windows `py` launcher. For Watcher
+Agent JSONL archives, also run `py -3 -m pip install -r ingestion/requirements.txt`
+from the repository root. That dependency is used by the shared agent
+parser's field types. The desktop import opens local files only.
+
+Select **Kaspersky**, **MikroTik**, **2FA**, or **Agent events**, click
+**Import files**, and choose the matching daily `.log`, `.jsonl`, or
+`.gz` files. The app runs Endy's parser modules locally and saves the result
+in the same review store as CSV imports. For consistent counts, use one
+input format per dataset when importing overlapping history.

@@ -46,6 +46,9 @@ internal static class ReviewStore
     internal static (int Added, int Repeated, int Rejected) Import(
         string file, string source, Dictionary<string, EventGroup> groups)
     {
+        if (!Path.GetExtension(file).Equals(".csv", StringComparison.OrdinalIgnoreCase))
+            return ImportRows(ArchiveRows(file, source), source, groups);
+
         string header;
         using (var reader = new StreamReader(file, new UTF8Encoding(false, true)))
             header = reader.ReadLine() ?? "";
@@ -56,22 +59,72 @@ internal static class ReviewStore
         return ReadRows(parser, parser.ReadFields() ?? [], source, groups);
     }
 
+    private static IEnumerable<Dictionary<string, string>?> ArchiveRows(string file, string source)
+    {
+        var command = new System.Diagnostics.ProcessStartInfo("py")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        command.ArgumentList.Add("-3");
+        command.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Parsers", "parse_archive.py"));
+        command.ArgumentList.Add(source);
+        command.ArgumentList.Add(file);
+        using var process = StartParser(command);
+        var errors = process.StandardError.ReadToEndAsync();
+        while (process.StandardOutput.ReadLine() is string line)
+            yield return JsonSerializer.Deserialize<Dictionary<string, string>>(line);
+
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidDataException(errors.GetAwaiter().GetResult().Trim());
+    }
+
+    private static System.Diagnostics.Process StartParser(System.Diagnostics.ProcessStartInfo command)
+    {
+        try { return System.Diagnostics.Process.Start(command)!; }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            throw new InvalidOperationException("Raw archive imports require Python 3 with the Windows py launcher.", error);
+        }
+    }
+
     private static (int, int, int) ReadRows(TextFieldParser parser, string[] header,
         string source, Dictionary<string, EventGroup> groups)
     {
         if (!header.Any(field => field.Equals("event_type", StringComparison.OrdinalIgnoreCase) ||
                                  field.Equals("event_code", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Choose an Endy CSV export with event column headers.");
-        int added = 0, repeated = 0, rejected = 0;
+        return ImportRows(CsvRows(parser, header), source, groups);
+    }
+
+    private static IEnumerable<Dictionary<string, string>?> CsvRows(TextFieldParser parser, string[] header)
+    {
         while (!parser.EndOfData)
         {
             string[]? values;
             try { values = parser.ReadFields(); }
-            catch (MalformedLineException) { rejected++; continue; }
-            if (values is null || values.Length != header.Length) { rejected++; continue; }
+            catch (MalformedLineException) { values = null; }
+            if (values is null || values.Length != header.Length)
+            {
+                yield return null;
+                continue;
+            }
             var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < header.Length; i++) row[header[i]] = values[i];
+            yield return row;
+        }
+    }
 
+    private static (int Added, int Repeated, int Rejected) ImportRows(
+        IEnumerable<Dictionary<string, string>?> rows, string source, Dictionary<string, EventGroup> groups)
+    {
+        int added = 0, repeated = 0, rejected = 0;
+        foreach (var row in rows)
+        {
+            if (row is null) { rejected++; continue; }
             string Get(params string[] names) => names.Select(name => row.GetValueOrDefault(name))
                 .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
 

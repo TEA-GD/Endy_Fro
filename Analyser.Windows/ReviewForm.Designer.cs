@@ -25,9 +25,9 @@ partial class ReviewForm
         source.SetBounds(12, 12, 142, 28);
         source.DropDownStyle = ComboBoxStyle.DropDownList;
         source.Items.AddRange(new object[] { "Agent events", "Kaspersky", "MikroTik", "2FA" });
-        source.AccessibleName = "CSV source";
+        source.AccessibleName = "Log source";
         import.SetBounds(162, 11, 142, 28);
-        import.Text = "Import CSV…";
+        import.Text = "Import files…";
         import.Click += ImportClick;
 
         filter.SetBounds(320, 12, 132, 28);
