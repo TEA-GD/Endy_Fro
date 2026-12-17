@@ -15,6 +15,7 @@ import psycopg
 from flask import Flask, Response, abort, redirect, render_template, request, send_file, url_for
 from psycopg import sql
 from itsdangerous import BadData, URLSafeTimedSerializer
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
@@ -134,6 +135,31 @@ def stream_archive(key):
         raise
 
 
+STATUS_LABELS = {
+    "active": "Работает",
+    "inactive": "Остановлена",
+    "failed": "Сбой",
+    "activating": "Запускается",
+    "deactivating": "Останавливается",
+    "reloading": "Перезагружает настройки",
+    "Completed": "Завершено",
+    "Completed with rejected lines": "Завершено с пропущенными строками",
+    "No matching archives": "Подходящие архивы не найдены",
+    "Failed": "Ошибка",
+    "Deleted": "Удалён",
+    "File no longer exists": "Файл больше не существует",
+    "Could not delete file": "Не удалось удалить файл",
+    "Only archives from earlier UTC days can be deleted": "Можно удалить только архивы за прошедшие дни по UTC",
+    "File changed since it was listed": "Файл изменился после загрузки списка",
+    "File is in use": "Файл используется",
+    "Beginning of file": "Начало файла",
+    "End of file": "Конец файла",
+    "Preview is unavailable for Zstandard-compressed archives.": "Предпросмотр архивов Zstandard недоступен.",
+    "This file changed. Return to the archive list and open it again.": "Файл изменился. Откройте его снова из списка архивов.",
+    "Could not read this archive. It may have been removed or compressed.": "Не удалось прочитать архив. Возможно, он удалён или сжат.",
+}
+
+
 def create_app():
     app = Flask(__name__)
     database_url = os.environ["BROWSER_DATABASE_URL"]
@@ -174,7 +200,7 @@ def create_app():
                 return None
         realm = "Endy Operations Admin" if admin_route else "Endy Log Browser"
         return Response(
-            "Sign in to Endy.", 401,
+            "Войдите в Endy.", 401,
             {"WWW-Authenticate": f'Basic realm="{realm}", charset="UTF-8"'},
         )
 
@@ -188,6 +214,7 @@ def create_app():
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+    app.add_template_filter(lambda value: STATUS_LABELS.get(value, value), "status_label")
     app.add_template_filter(format_cell, "cell")
     app.add_template_filter(format_bytes, "disk_size")
 
@@ -203,9 +230,9 @@ def create_app():
             start = datetime.strptime(date_from, DATE_TIME_FORMAT) if date_from else None
             end = datetime.strptime(date_before, DATE_TIME_FORMAT) if date_before else None
         except ValueError:
-            abort(400, "Enter a valid start and end date and time.")
+            abort(400, "Укажите корректные дату и время начала и окончания.")
         if start and end and start >= end:
-            abort(400, "The end time must be later than the start time.")
+            abort(400, "Время окончания должно быть позже времени начала.")
         if len(term) > SEARCH_MAX_LENGTH or "\x00" in term:
             abort(400)
         try:
@@ -239,7 +266,7 @@ def create_app():
                 if time_column:
                     time_zone = connection.execute("SHOW TimeZone").fetchone()[0]
                 elif start or end:
-                    abort(400, "This table has no supported timestamp column.")
+                    abort(400, "В таблице нет подходящего столбца с датой и временем.")
                 if (schema, table) == ("public", "ksc_events") and "endpoint_name" in columns:
                     identity = ["Пользователь", "Домен", "Имя пользователя", "Статус пользователя"]
                     adjacent = [name for name in identity if name in columns]
@@ -287,10 +314,10 @@ def create_app():
                     ).fetchall()
 
         if (start or end) and not time_column:
-            abort(400, "This table has no supported timestamp column.")
+            abort(400, "В таблице нет подходящего столбца с датой и временем.")
 
         if download:
-            abort(404, "No columns available to export.")
+            abort(404, "Нет столбцов для экспорта.")
 
         return render_template(
             "index.html", database=database, tables=tables, selected=selected,
@@ -359,24 +386,24 @@ def create_app():
             abort(400)
         query = request.args.get("q", "").strip()
         if len(query) > SEARCH_MAX_LENGTH:
-            abort(400, "Archive search is limited to 200 characters.")
+            abort(400, "Запрос поиска по архивам ограничен 200 символами.")
         source = request.args.get("source") or None
         day = request.args.get("day") or None
         if day:
             try:
                 day = date.fromisoformat(day).isoformat()
             except ValueError:
-                abort(400, "Choose a valid UTC date.")
+                abort(400, "Укажите корректную дату в UTC.")
         results = []
         try:
             if request.method == "POST":
                 selections = request.form.getlist("file")
                 if request.form.get("confirm") != "yes" or not 1 <= len(selections) <= 60:
-                    abort(400, "Select archive files and confirm permanent deletion.")
+                    abort(400, "Выберите архивные файлы и подтвердите безвозвратное удаление.")
                 try:
                     signed = [tokens.loads(value, max_age=600) for value in dict.fromkeys(selections)]
                 except BadData:
-                    abort(403, "Reload the archive list and select the files again.")
+                    abort(403, "Обновите список архивов и выберите файлы снова.")
                 if any(not isinstance(item, list) or len(item) != 2 or item[0] != "archive"
                        for item in signed):
                     abort(403)
@@ -393,7 +420,7 @@ def create_app():
             app.logger.warning("Archive helper request failed (%s)", type(error).__name__)
             return render_template(
                 "archives.html", files=[], page=page, has_next=False, results=results,
-                error="Archive service is unavailable. If you submitted a deletion, reload to check the remaining files.",
+                error="Служба архивов недоступна. Если вы отправили запрос на удаление, обновите страницу и проверьте оставшиеся файлы.",
             ), 503
 
         files = inventory["files"]
@@ -417,14 +444,14 @@ def create_app():
         try:
             reference = tokens.loads(request.args.get("file", ""), max_age=600)
         except BadData:
-            abort(403, "Reload the archive list and select the file again.")
+            abort(403, "Обновите список архивов и выберите файл снова.")
         if not isinstance(reference, list) or len(reference) != 2 or reference[0] != "archive-download":
             abort(403)
         try:
             return stream_archive(reference[1])
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             app.logger.warning("Archive download failed (%s)", type(error).__name__)
-            abort(503, "Could not download this archive. Reload the file list and try again.")
+            abort(503, "Не удалось скачать архив. Обновите список файлов и повторите попытку.")
 
     @app.get("/operations/admin/archives/view")
     def archive_preview():
@@ -433,14 +460,14 @@ def create_app():
         try:
             reference = tokens.loads(request.args.get("file", ""), max_age=600)
         except BadData:
-            abort(403, "Reload the archive list and open the file again.")
+            abort(403, "Обновите список архивов и откройте файл снова.")
         if not isinstance(reference, list) or len(reference) != 2 or reference[0] != "archive-preview":
             abort(403)
         try:
             preview = archive_request({"action": "preview", "file": reference[1]})
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             app.logger.warning("Archive preview failed (%s)", type(error).__name__)
-            preview = {"error": "The archive preview is unavailable."}
+            preview = {"error": "Предпросмотр архива недоступен."}
         return render_template(
             "archive_preview.html", preview=preview,
             source=request.args.get("source"), day=request.args.get("day"), q=request.args.get("q"),
@@ -466,9 +493,9 @@ def create_app():
                     tuple(PARSERS),
                 ).rowcount
         except sqlite3.Error:
-            return dashboard(True, "Could not queue the parsers.", 503)
+            return dashboard(True, "Не удалось поставить запуск парсеров в очередь.", 503)
         if not queued:
-            return dashboard(True, "No parsers are configured.", 409)
+            return dashboard(True, "Парсеры не настроены.", 409)
         app.logger.warning("Manual run requested by %r for %d configured parsers", admin, queued)
         return redirect(url_for("admin_operations"), code=303)
 
@@ -503,7 +530,7 @@ def create_app():
                 if result.rowcount != 1:
                     abort(404)
         except sqlite3.Error:
-            return dashboard(True, "Could not save the parser schedule.", 503)
+            return dashboard(True, "Не удалось сохранить расписание парсера.", 503)
         app.logger.warning("Parser schedule action %s by %r for %s", action, admin, module)
         return redirect(url_for("admin_operations"), code=303)
 
@@ -518,7 +545,7 @@ def create_app():
         if unit != requested_unit:
             abort(403)
         if service_status().get(unit, {}).get("LoadState") != "loaded":
-            return dashboard(True, f"{unit} is unavailable.", 409)
+            return dashboard(True, f"Служба {unit} недоступна.", 409)
         app.logger.warning("Endy restart requested by %r for %s", admin, unit)
         try:
             result = restart_unit(unit)
@@ -526,18 +553,36 @@ def create_app():
             result = None
         except subprocess.TimeoutExpired:
             app.logger.warning("Endy restart for %s timed out", unit)
-            return dashboard(True, f"Restart result unknown for {unit}. Check service status.", 504)
+            return dashboard(True, f"Результат перезапуска {unit} неизвестен. Проверьте состояние службы.", 504)
         app.logger.warning("Endy restart for %s returned %s", unit, result)
         if result == 0:
-            return dashboard(True, f"Restarted {unit}.")
-        return dashboard(True, f"Could not restart {unit}. Check the service journal and sudo rule.", 502)
+            return dashboard(True, f"Служба {unit} перезапущена.")
+        return dashboard(True, f"Не удалось перезапустить {unit}. Проверьте журнал службы и правило sudo.", 502)
+
+    @app.errorhandler(HTTPException)
+    def request_error(error):
+        defaults = {
+            400: "Некорректный запрос.",
+            403: "Доступ запрещён.",
+            404: "Страница не найдена.",
+            405: "Метод запроса не поддерживается.",
+            500: "Внутренняя ошибка сервера.",
+            503: "Служба недоступна.",
+        }
+        response = error.get_response()
+        description = error.description
+        if description == type(error).description:
+            description = defaults.get(error.code, "Не удалось выполнить запрос.")
+        response.set_data(description)
+        response.content_type = "text/plain; charset=utf-8"
+        return response
 
     @app.errorhandler(psycopg.Error)
     def database_error(error):
         app.logger.warning("Database request failed (%s)", error.sqlstate or type(error).__name__)
         return render_template(
             "index.html", database=None, tables=[], selected=None, records=[],
-            error="The database request failed. Try again or contact your administrator.",
+            error="Не удалось выполнить запрос к базе данных. Повторите попытку или обратитесь к администратору.",
         ), 503
 
     return app

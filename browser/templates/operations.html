@@ -1,54 +1,54 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% if live and not admin_page %}<meta http-equiv="refresh" content="10">{% endif %}
-  <title>Endy Operations</title>
+  <title>Управление Endy</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Operations</span></a>
-    <nav class="top-nav" aria-label="Portal">
-      <a class="button" href="{{ url_for('index') }}">Browse tables</a>
+    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Управление</span></a>
+    <nav class="top-nav" aria-label="Портал">
+      <a class="button" href="{{ url_for('index') }}">Просмотр таблиц</a>
       {% if admin_configured and not admin_page %}
-        <a class="button" href="{{ url_for('admin_operations') }}">Admin options</a>
+        <a class="button" href="{{ url_for('admin_operations') }}">Администрирование</a>
       {% elif admin_page %}
-        <a class="button" href="{{ url_for('operations') }}">Monitoring</a>
-        {% if archive_admin %}<a class="button" href="{{ url_for('archive_files') }}">Manage archive files</a>{% endif %}
+        <a class="button" href="{{ url_for('operations') }}">Мониторинг</a>
+        {% if archive_admin %}<a class="button" href="{{ url_for('archive_files') }}">Управление архивами</a>{% endif %}
       {% endif %}
     </nav>
   </header>
   <main class="operations">
     <div class="table-heading">
-      <div><p class="secondary">{{ host.hostname }}</p><h1>{{ 'Admin options' if admin_page else 'Operations' }}</h1></div>
+      <div><p class="secondary">{{ host.hostname }}</p><h1>{{ 'Администрирование' if admin_page else 'Управление' }}</h1></div>
       {% if not admin_page %}
-        <a class="button" href="{{ url_for('operations', live='0' if live else '1') }}">{{ 'Pause live refresh' if live else 'Live refresh every 10s' }}</a>
+        <a class="button" href="{{ url_for('operations', live='0' if live else '1') }}">{{ 'Приостановить автообновление' if live else 'Автообновление каждые 10 с' }}</a>
       {% endif %}
     </div>
     {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
     <div class="metrics">
-      <div><span>Uptime</span><strong>{{ host.uptime or 'Unavailable' }}</strong></div>
-      <div><span>Load average</span><strong>{{ host.load }}</strong></div>
-      <div><span>Memory used</span><strong>{{ host.memory ~ '%' if host.memory is not none else 'Unavailable' }}</strong></div>
-      <div><span>Disk used</span><strong>{{ host.disk ~ '%' if host.disk is not none else 'Unavailable' }}</strong></div>
-      <div><span>PostgreSQL</span><strong>{{ database.name if database else 'Unavailable' }}</strong>
-        {% if database %}<span>{{ database.connections }} connections</span>{% endif %}</div>
-      <div><span>Forwarding backlog</span><strong>{% if database and database.backlog is not none %}{{ '10,000+' if database.backlog > 10000 else database.backlog }}{% else %}Unavailable{% endif %}</strong></div>
+      <div><span>Время работы</span><strong>{{ host.uptime or 'Недоступно' }}</strong></div>
+      <div><span>Средняя нагрузка</span><strong>{{ host.load }}</strong></div>
+      <div><span>Использование памяти</span><strong>{{ host.memory ~ '%' if host.memory is not none else 'Недоступно' }}</strong></div>
+      <div><span>Использование диска</span><strong>{{ host.disk ~ '%' if host.disk is not none else 'Недоступно' }}</strong></div>
+      <div><span>PostgreSQL</span><strong>{{ database.name if database else 'Недоступно' }}</strong>
+        {% if database %}<span>{{ database.connections }} — подключения</span>{% endif %}</div>
+      <div><span>Очередь отправки</span><strong>{% if database and database.backlog is not none %}{{ '10,000+' if database.backlog > 10000 else database.backlog }}{% else %}Недоступно{% endif %}</strong></div>
     </div>
     <section>
-      <h2>Storage</h2>
+      <h2>Хранилище</h2>
       <ul class="service-list storage-list">
-        <li><span>PostgreSQL database{% if database %} · {{ database.name }}{% endif %}</span>
-          <strong>{{ database.size if database else 'Unavailable' }}</strong></li>
+        <li><span>База PostgreSQL{% if database %} · {{ database.name }}{% endif %}</span>
+          <strong>{{ database.size if database else 'Недоступно' }}</strong></li>
         {% for path, size in folders %}
           <li><code>{{ path }}</code><strong>{{ size|disk_size }}</strong></li>
         {% endfor %}
       </ul>
       {% if database and database.table_sizes %}
         <details class="storage-tables">
-          <summary>Largest readable tables</summary>
+          <summary>Крупнейшие доступные таблицы</summary>
           <ul class="service-list storage-list">
             {% for schema, table, size in database.table_sizes %}
               <li><a href="{{ url_for('index', schema=schema, table=table) }}">{{ schema }}.{{ table }}</a>
@@ -59,15 +59,15 @@
       {% endif %}
     </section>
     <section>
-      <h2>Services</h2>
+      <h2>Службы</h2>
       <ul class="service-list">
         {% for unit in monitored %}
           {% set state = units.get(unit, {}) %}
-          <li><span>{{ unit }}</span><span class="secondary">{{ 'Not installed' if state.get('LoadState') == 'not-found' else state.get('ActiveState', 'Unavailable') }}</span>
+          <li><span>{{ unit }}</span><span class="secondary">{{ 'Не установлена' if state.get('LoadState') == 'not-found' else state.get('ActiveState', 'Недоступно')|status_label }}</span>
           {% if unit in restart_tokens %}
             <form method="post" action="{{ url_for('restart', unit=unit) }}">
               <input type="hidden" name="token" value="{{ restart_tokens[unit] }}">
-              <button class="button" type="submit" aria-label="Restart {{ unit }}">Restart</button>
+              <button class="button" type="submit" aria-label="Перезапустить {{ unit }}">Перезапустить</button>
             </form>
           {% endif %}</li>
         {% endfor %}
@@ -76,39 +76,39 @@
     {% if schedules or schedule_unavailable %}
     <section>
       <div class="table-heading">
-        <h2>Parser schedules</h2>
+        <h2>Расписание парсеров</h2>
         {% if run_all_token %}
           <form method="post" action="{{ url_for('run_all_parsers') }}">
             <input type="hidden" name="token" value="{{ run_all_token }}">
-            <button class="button" type="submit">Run all parsers</button>
+            <button class="button" type="submit">Запустить все парсеры</button>
           </form>
         {% endif %}
       </div>
-      {% if schedule_unavailable %}<p>Schedule status is unavailable. Check the parser worker.</p>{% endif %}
+      {% if schedule_unavailable %}<p>Расписание недоступно. Проверьте службу парсеров.</p>{% endif %}
       <ul class="service-list">
         {% for entry in schedules %}
           <li>
             <div>
               <strong>{{ parser_labels[entry.module] }}</strong>
               <p class="secondary">
-                {{ entry.status or 'Never run' }}{% if entry.finished %} · {{ entry.finished }}{% endif %}
-                {% if entry.requested > entry.handled %} · Run requested{% endif %}
+                {{ entry.status|status_label or 'Ещё не запускался' }}{% if entry.finished %} · {{ entry.finished }}{% endif %}
+                {% if entry.requested > entry.handled %} · Запуск запрошен{% endif %}
               </p>
             </div>
             {% if admin_page %}
               <form class="parser-controls" method="post" action="{{ url_for('update_schedule', module=entry.module) }}">
                 <input type="hidden" name="token" value="{{ entry.token }}">
-                <label for="interval-{{ entry.module }}">Interval</label>
+                <label for="interval-{{ entry.module }}">Интервал</label>
                 <select id="interval-{{ entry.module }}" name="minutes">
                   {% for minutes in intervals %}<option value="{{ minutes }}"{% if entry.minutes == minutes %} selected{% endif %}>
-                    {{ 'Off' if minutes == 0 else ('Every ' ~ minutes ~ ' min') }}
+                    {{ 'Выкл.' if minutes == 0 else ('Каждые ' ~ minutes ~ ' мин') }}
                   </option>{% endfor %}
                 </select>
-                <button class="button" type="submit" name="action" value="save">Save</button>
-                <button class="button" type="submit" name="action" value="run">Get new</button>
+                <button class="button" type="submit" name="action" value="save">Сохранить</button>
+                <button class="button" type="submit" name="action" value="run">Импортировать новые записи</button>
               </form>
             {% else %}
-              <span class="secondary">{{ ('Every ' ~ entry.minutes ~ ' min') if entry.minutes else 'Schedule off' }}</span>
+              <span class="secondary">{{ ('Каждые ' ~ entry.minutes ~ ' мин') if entry.minutes else 'Расписание отключено' }}</span>
             {% endif %}
           </li>
         {% endfor %}
@@ -116,27 +116,27 @@
     </section>
     {% endif %}
     <section>
-      <h2>Log collection</h2>
+      <h2>Сбор журналов</h2>
       {% if database and database.datasets %}
       <ul class="service-list">
         {% for table, timestamp in database.datasets %}
           <li><a href="{{ url_for('index', schema='public', table=table) }}">{{ table }}</a>
-            <span class="secondary">{{ timestamp or 'No events yet' }}</span></li>
+            <span class="secondary">{{ timestamp or 'Событий пока нет' }}</span></li>
         {% endfor %}
       </ul>
-      <h3>Recent events</h3>
-      <div class="panel scroll" tabindex="0" role="region" aria-label="Recent events">
+      <h3>Последние события</h3>
+      <div class="panel scroll" tabindex="0" role="region" aria-label="Последние события">
         <table>
-          <thead><tr><th>Time</th><th>Dataset</th><th>Source</th><th>Host</th><th>Message</th></tr></thead>
+          <thead><tr><th>Время</th><th>Таблица</th><th>Источник</th><th>Узел</th><th>Сообщение</th></tr></thead>
           <tbody>
             {% for table, timestamp, source, hostname, message in database.events %}
             <tr><td>{{ timestamp }}</td><td>{{ table }}</td><td>{{ source }}</td><td>{{ hostname or '—' }}</td><td>{{ message or '—' }}</td></tr>
-            {% else %}<tr><td colspan="5">No events yet.</td></tr>{% endfor %}
+            {% else %}<tr><td colspan="5">Событий пока нет.</td></tr>{% endfor %}
           </tbody>
         </table>
       </div>
       {% else %}
-        <p>{{ 'No readable Endy event tables.' if database else 'PostgreSQL is unavailable.' }}</p>
+        <p>{{ 'Таблицы событий Endy недоступны для чтения.' if database else 'PostgreSQL недоступен.' }}</p>
       {% endif %}
     </section>
   </main>

@@ -80,7 +80,7 @@ def measure_folders(paths, minute):
 
 def format_bytes(size):
     if size is None:
-        return "Unavailable"
+        return "Недоступно"
     value = size
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if value < 1024 or unit == "TiB":

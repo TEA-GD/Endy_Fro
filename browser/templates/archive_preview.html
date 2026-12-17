@@ -1,32 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Archive preview · Endy Operations</title>
+  <title>Просмотр архива · Управление Endy</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Operations</span></a>
-    <nav class="top-nav" aria-label="Portal">
-      <a class="button" href="{{ url_for('archive_files', source=source, q=q or none, day=day, page=page) }}">Archive files</a>
+    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Управление</span></a>
+    <nav class="top-nav" aria-label="Портал">
+      <a class="button" href="{{ url_for('archive_files', source=source, q=q or none, day=day, page=page) }}">Архивные файлы</a>
     </nav>
   </header>
   <main class="operations">
     {% if preview.error %}
-      <h1>Archive unavailable</h1>
-      <p role="alert">{{ preview.error }}</p>
+      <h1>Архив недоступен</h1>
+      <p role="alert">{{ preview.error|status_label }}</p>
     {% else %}
       <p class="secondary">{{ preview.source }}{% if preview.agent %} / {{ preview.agent }}{% endif %}{% if preview.date %} · {{ preview.date }} UTC{% endif %}</p>
       <h1>{{ preview.filename }}</h1>
       {% if preview.truncated %}
-        <p>{{ preview.part }} · Preview limited to 64 KiB</p>
+        <p>{{ preview.part|status_label }} · Предпросмотр ограничен 64 КиБ</p>
       {% endif %}
       {% if preview.content %}
-        <pre class="panel archive-preview" tabindex="0" aria-label="Log file preview">{{ preview.content }}</pre>
+        <pre class="panel archive-preview" tabindex="0" aria-label="Предпросмотр журнала">{{ preview.content }}</pre>
       {% else %}
-        <p>This file is empty.</p>
+        <p>Файл пуст.</p>
       {% endif %}
     {% endif %}
   </main>

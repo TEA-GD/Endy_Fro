@@ -1,21 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% if selected %}{{ selected[1] }} · {% endif %}Endy Log Browser</title>
+  <title>{% if selected %}{{ selected[1] }} · {% endif %}Журналы Endy</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="{{ url_for('index') }}">Endy <span>Log Browser</span></a>
-    {% if database %}<span class="database">{{ database }} <span>Read only</span></span>{% endif %}
-    <a class="button" href="{{ url_for('operations') }}">Operations</a>
+    <a class="brand" href="{{ url_for('index') }}">Endy <span>Журналы</span></a>
+    {% if database %}<span class="database">{{ database }} <span>Только чтение</span></span>{% endif %}
+    <a class="button" href="{{ url_for('operations') }}">Управление</a>
   </header>
   <div class="layout">
     <aside>
-      <h2>Tables</h2>
-      <nav aria-label="Database tables">
+      <h2>Таблицы</h2>
+      <nav aria-label="Таблицы базы данных">
         {% for group in tables|groupby(0, case_sensitive=true) %}
           <section class="schema">
             <h3>{{ group.grouper }}</h3>
@@ -27,47 +27,47 @@
             </ul>
           </section>
         {% else %}
-          <p class="secondary">No tables available.</p>
+          <p class="secondary">Нет доступных таблиц.</p>
         {% endfor %}
       </nav>
     </aside>
     <main>
       {% if error %}
-        <h1>Database unavailable</h1>
+        <h1>База данных недоступна</h1>
         <p role="alert">{{ error }}</p>
-        <a class="button" href="{{ url_for('index') }}">Retry</a>
+        <a class="button" href="{{ url_for('index') }}">Повторить</a>
       {% elif selected %}
         <div class="table-heading">
           <div>
             <p class="secondary">{{ selected[0] }}</p>
             <h1>{{ selected[1] }}</h1>
           </div>
-          <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page, q=term or none, start=date_from or none, end=date_before or none) }}">Refresh</a>
+          <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page, q=term or none, start=date_from or none, end=date_before or none) }}">Обновить</a>
         </div>
         {% if columns %}
           <form class="log-search" method="get" action="{{ url_for('index') }}" role="search">
             <input type="hidden" name="schema" value="{{ selected[0] }}">
             <input type="hidden" name="table" value="{{ selected[1] }}">
-            <label for="log-search">Search this table</label>
+            <label for="log-search">Поиск в таблице</label>
             <input type="search" id="log-search" name="q" value="{{ term }}"
-              maxlength="{{ search_max_length }}" placeholder="Word, phrase, or IP address">
+              maxlength="{{ search_max_length }}" placeholder="Слово, фраза или IP-адрес">
             {% if time_column %}
               <fieldset class="log-period">
-                <legend>Time range · {{ time_zone }} · {{ time_column }}</legend>
-                <label for="log-start">From</label>
+                <legend>Период · {{ time_zone }} · {{ time_column }}</legend>
+                <label for="log-start">С</label>
                 <input type="datetime-local" id="log-start" name="start" value="{{ date_from }}">
-                <label for="log-end">Before</label>
+                <label for="log-end">До</label>
                 <input type="datetime-local" id="log-end" name="end" value="{{ date_before }}">
               </fieldset>
             {% endif %}
-            <button class="button" type="submit">Search</button>
-            <button class="button" type="submit" name="download" value="csv">Download CSV</button>
+            <button class="button" type="submit">Найти</button>
+            <button class="button" type="submit" name="download" value="csv">Скачать CSV</button>
             {% if term or date_from or date_before %}
-              <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1]) }}">Clear</a>
+              <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1]) }}">Сбросить</a>
             {% endif %}
           </form>
           <div class="panel">
-            <div class="scroll" tabindex="0" role="region" aria-label="{{ selected[1] }} rows">
+            <div class="scroll" tabindex="0" role="region" aria-label="{{ selected[1] }}, записи">
               <table>
                 <thead><tr>
                   {% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}
@@ -81,23 +81,23 @@
                       </td>
                     {% endfor %}</tr>
                   {% else %}
-                    <tr><td class="empty" colspan="{{ columns|length or 1 }}">{{ 'No matching rows on this page.' if term or date_from or date_before else 'No rows on this page.' }}</td></tr>
+                    <tr><td class="empty" colspan="{{ columns|length or 1 }}">{{ 'На этой странице нет подходящих записей.' if term or date_from or date_before else 'На этой странице нет записей.' }}</td></tr>
                   {% endfor %}
                 </tbody>
               </table>
             </div>
-            <nav class="pagination" aria-label="Row pages">
-              <span>{% if records %}Rows {{ first_row }}–{{ first_row + records|length - 1 }}{% else %}Page {{ page }}{% endif %}</span>
-              {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1, q=term or none, start=date_from or none, end=date_before or none) }}">Previous</a>{% endif %}
-              {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1, q=term or none, start=date_from or none, end=date_before or none) }}">Next</a>{% endif %}
+            <nav class="pagination" aria-label="Страницы таблицы">
+              <span>{% if records %}Строки {{ first_row }}–{{ first_row + records|length - 1 }}{% else %}Страница {{ page }}{% endif %}</span>
+              {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1, q=term or none, start=date_from or none, end=date_before or none) }}">Назад</a>{% endif %}
+              {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1, q=term or none, start=date_from or none, end=date_before or none) }}">Далее</a>{% endif %}
             </nav>
           </div>
         {% else %}
-          <p>No columns to display.</p>
+          <p>Нет столбцов для отображения.</p>
         {% endif %}
       {% else %}
-        <h1>No readable tables</h1>
-        <p>Ask your administrator to grant the browser account access to the tables you need.</p>
+        <h1>Нет доступных для чтения таблиц</h1>
+        <p>Попросите администратора предоставить учётной записи портала доступ к нужным таблицам.</p>
       {% endif %}
     </main>
   </div>

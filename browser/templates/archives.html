@@ -1,27 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Archive files · Endy Operations</title>
+  <title>Архивные файлы · Управление Endy</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Operations</span></a>
-    <nav class="top-nav" aria-label="Portal">
-      <a class="button" href="{{ url_for('admin_operations') }}">Admin options</a>
+    <a class="brand" href="{{ url_for('operations') }}">Endy <span>Управление</span></a>
+    <nav class="top-nav" aria-label="Портал">
+      <a class="button" href="{{ url_for('admin_operations') }}">Администрирование</a>
     </nav>
   </header>
   <main class="operations">
-    <h1>Archive files</h1>
+    <h1>Архивные файлы</h1>
     {% if results %}
       <section aria-labelledby="delete-results">
-        <h2 id="delete-results">Deletion results</h2>
+        <h2 id="delete-results">Результаты удаления</h2>
         <ul class="service-list">
           {% for row in results %}
             <li><span>{{ row.source }}{% if row.agent %} / {{ row.agent }}{% endif %} / {{ row.filename }}</span>
-              <strong>{{ row.status }}</strong></li>
+              <strong>{{ row.status|status_label }}</strong></li>
           {% endfor %}
         </ul>
       </section>
@@ -30,28 +30,28 @@
       <p role="alert">{{ error }}</p>
     {% else %}
       <form class="log-search archive-filters" method="get" action="{{ url_for('archive_files') }}">
-        <label for="archive-search">Search by source</label>
+        <label for="archive-search">Поиск по источнику</label>
         <input id="archive-search" name="q" type="search" maxlength="200" value="{{ q or '' }}"
-          placeholder="System or agent name">
-        <label for="archive-source">Source</label>
+          placeholder="Название системы или агента">
+        <label for="archive-source">Источник</label>
         <select id="archive-source" name="source">
-          <option value="">All systems</option>
+          <option value="">Все системы</option>
           {% for item in sources %}
             <option{% if source == item %} selected{% endif %}>{{ item }}</option>
           {% endfor %}
         </select>
-        <label for="archive-day">Date (UTC)</label>
+        <label for="archive-day">Дата (UTC)</label>
         <input id="archive-day" name="day" type="date" value="{{ day or '' }}">
-        <button class="button" type="submit">Filter</button>
-        <a class="button" href="{{ url_for('archive_files', source=source, q=q or none, day=yesterday) }}">Yesterday (UTC)</a>
-        {% if source or day or q %}<a class="button" href="{{ url_for('archive_files') }}">Clear</a>{% endif %}
+        <button class="button" type="submit">Применить</button>
+        <a class="button" href="{{ url_for('archive_files', source=source, q=q or none, day=yesterday) }}">Вчера (UTC)</a>
+        {% if source or day or q %}<a class="button" href="{{ url_for('archive_files') }}">Сбросить</a>{% endif %}
       </form>
       {% if files %}
         {% set deletable = files|selectattr('token')|list %}
         <form method="post" action="{{ url_for('archive_files', source=source, q=q or none, day=day, page=page) }}">
-          <div class="panel scroll" tabindex="0" role="region" aria-label="Archive files">
+          <div class="panel scroll" tabindex="0" role="region" aria-label="Архивные файлы">
             <table>
-              <thead><tr><th scope="col">File</th><th scope="col">Source</th><th scope="col">Date (UTC)</th><th scope="col">Disk space</th><th scope="col">Actions</th></tr></thead>
+              <thead><tr><th scope="col">Файл</th><th scope="col">Источник</th><th scope="col">Дата (UTC)</th><th scope="col">Место на диске</th><th scope="col">Действия</th></tr></thead>
               <tbody>
                 {% for archive in files %}
                   <tr>
@@ -64,19 +64,19 @@
                       {% else %}{{ archive.filename }}{% endif %}
                     </td>
                     <td>{{ archive.source }}{% if archive.agent %} / {{ archive.agent }}{% endif %}</td>
-                    <td>{{ archive.date or 'Undated' }}</td>
+                    <td>{{ archive.date or 'Без даты' }}</td>
                     <td>{{ archive.allocated|disk_size }}</td>
                     <td>
                       {% if archive.preview_token %}
                         <a class="button" href="{{ url_for('archive_preview', file=archive.preview_token, source=source, q=q or none, day=day, page=page) }}"
-                          aria-label="View {{ archive.source }} {{ archive.filename }}">Open</a>
+                          aria-label="Просмотреть {{ archive.source }} {{ archive.filename }}">Открыть</a>
                       {% endif %}
                       {% if archive.download_token %}
                         <a class="button" href="{{ url_for('archive_download', file=archive.download_token) }}"
-                          aria-label="Download {{ archive.source }} {{ archive.filename }}">Download</a>
+                          aria-label="Скачать {{ archive.source }} {{ archive.filename }}">Скачать</a>
                       {% endif %}
                       {% if not archive.preview_token and not archive.download_token %}
-                        <span class="secondary">Unavailable</span>
+                        <span class="secondary">Недоступно</span>
                       {% endif %}
                     </td>
                   </tr>
@@ -88,21 +88,21 @@
             <div class="archive-delete">
               <label class="archive-choice">
                 <input type="checkbox" name="confirm" value="yes" required>
-                <span>I confirm permanent deletion of the selected files.</span>
+                <span>Подтверждаю безвозвратное удаление выбранных файлов.</span>
               </label>
-              <button class="button" type="submit">Delete selected files</button>
+              <button class="button" type="submit">Удалить выбранные файлы</button>
             </div>
           {% endif %}
         </form>
       {% else %}
-        <p>No archive files match these filters.</p>
+        <p>По заданным фильтрам архивные файлы не найдены.</p>
       {% endif %}
     {% endif %}
     {% if not error and (page > 1 or has_next) %}
-      <nav class="pagination" aria-label="Archive pages">
-        <span>Page {{ page }}</span>
-        {% if page > 1 %}<a class="button" href="{{ url_for('archive_files', page=page-1, source=source, q=q or none, day=day) }}">Previous</a>{% endif %}
-        {% if has_next %}<a class="button" href="{{ url_for('archive_files', page=page+1, source=source, q=q or none, day=day) }}">Next</a>{% endif %}
+      <nav class="pagination" aria-label="Страницы архива">
+        <span>Страница {{ page }}</span>
+        {% if page > 1 %}<a class="button" href="{{ url_for('archive_files', page=page-1, source=source, q=q or none, day=day) }}">Назад</a>{% endif %}
+        {% if has_next %}<a class="button" href="{{ url_for('archive_files', page=page+1, source=source, q=q or none, day=day) }}">Далее</a>{% endif %}
       </nav>
     {% endif %}
   </main>
