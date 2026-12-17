@@ -69,7 +69,7 @@ public partial class ReviewForm : Form
     private void SelectionChanged(object? sender, EventArgs e)
     {
         var group = grid.CurrentRow?.DataBoundItem as EventGroup;
-        sample.Text = (group?.Sample ?? "").ReplaceLineEndings(Environment.NewLine);
+        sample.Text = EventPreview.Format(group?.Sample ?? "");
         notes.Text = group?.Notes ?? "";
         verdict.SelectedItem = group?.Verdict ?? "Unreviewed";
         save.Enabled = group is not null && import.Enabled;
