@@ -51,12 +51,14 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
                    lower(rtrim({computer}, '.') COLLATE "default") AS computer,
                    split_part({address}, '/', 1) AS address,
                    split_part({destination}, '/', 1) AS destination,
-                   {message} AS message, {account} AS account, {program} AS program, {port} AS port, {identity} AS identity, {search_text} AS search_text
+                   {message} AS message, {event_type} AS event_type, {event_name} AS event_name, {account} AS account, {program} AS program, {port} AS port, {identity} AS identity, {search_text} AS search_text
             FROM {table}
         """).format(
             moment=sql.Identifier(moment), label=sql.Literal(label),
             computer=field(names), address=field(addresses), destination=field(destinations),
             message=field(("message", "event_name", "event_type", "event_code")),
+            event_type=field(("Тип события", "event_type", "event_code")),
+            event_name=field(("event_name",)),
             program=field(("process_name", "executable")) if table == "agent_events" else sql.SQL("NULL::text"),
             port=field(("destination_port",)) if table == "agent_events" else sql.SQL("NULL::text"),
             account=field(("Пользователь", "username", "duser", "suser", "user_name", "account", "Имя пользователя")),
@@ -151,11 +153,20 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
     }).fetchall()
 
 
-def agent_summary(connection, sources, filters, page, page_size, *, software=False):
-    """Summarize recorded programs or network destinations for the selected PC."""
+def history_summary(connection, sources, filters, page, page_size, *, kind):
+    """Summarize matching events for a source in the selected PC history."""
     if not sources:
         return [], None, False
-    if software:
+    if kind == "ksc":
+        query = sql.SQL("""
+            SELECT event_type, event_name, min(occurred_at), count(*), max(occurred_at)
+            FROM ({}) AS ksc_events {}
+              AND (event_type IS NOT NULL OR event_name IS NOT NULL)
+            GROUP BY event_type, event_name
+            ORDER BY count(*) DESC, event_type, event_name
+            LIMIT %(limit)s OFFSET %(offset)s
+        """)
+    elif kind == "software":
         query = sql.SQL("""
             SELECT lower(program COLLATE "default"), min(occurred_at), count(*), max(occurred_at)
             FROM ({}) AS agent_events {}

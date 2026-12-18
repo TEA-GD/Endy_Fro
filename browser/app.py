@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, agent_summary, event_counts, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
+from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -334,19 +334,27 @@ def create_app():
                     timeline_error = "Не удалось загрузить события вовремя. Укажите более короткий период."
                 connections_page = request.args.get("connections_page", 1, type=int)
                 software_page = request.args.get("software_page", 1, type=int)
-                if not all(1 <= number <= 1_000_000 for number in (connections_page, software_page)):
+                ksc_page = request.args.get("ksc_page", 1, type=int)
+                if not all(1 <= number <= 1_000_000 for number in (connections_page, software_page, ksc_page)):
                     abort(400)
                 connection_rows, connection_error, connections_limited = [], None, False
                 software_rows, software_error, software_limited = [], None, False
+                ksc_rows, ksc_error, ksc_limited = [], None, False
                 if pc_history:
                     agent_sources = [
                         source for label, source in zip(source_labels, events, strict=True) if label == "Агент"
                     ]
-                    connection_rows, connection_error, connections_limited = agent_summary(
-                        connection, agent_sources, filters, connections_page, PAGE_SIZE,
+                    connection_rows, connection_error, connections_limited = history_summary(
+                        connection, agent_sources, filters, connections_page, PAGE_SIZE, kind="connections",
                     )
-                    software_rows, software_error, software_limited = agent_summary(
-                        connection, agent_sources, filters, software_page, PAGE_SIZE, software=True,
+                    software_rows, software_error, software_limited = history_summary(
+                        connection, agent_sources, filters, software_page, PAGE_SIZE, kind="software",
+                    )
+                    ksc_sources = [
+                        source for label, source in zip(source_labels, events, strict=True) if label == "Kaspersky"
+                    ]
+                    ksc_rows, ksc_error, ksc_limited = history_summary(
+                        connection, ksc_sources, filters, ksc_page, PAGE_SIZE, kind="ksc",
                     )
                 counts = event_counts(
                     connection, events, source_labels, filters, rows[:PAGE_SIZE], pc_history=pc_history,
@@ -362,6 +370,8 @@ def create_app():
                     software_rows=software_rows[:PAGE_SIZE], software_error=software_error,
                     software_limited=software_limited, software_page=software_page,
                     more_software=len(software_rows) > PAGE_SIZE,
+                    ksc_rows=ksc_rows[:PAGE_SIZE], ksc_error=ksc_error, ksc_limited=ksc_limited,
+                    ksc_page=ksc_page, more_ksc=len(ksc_rows) > PAGE_SIZE,
                     connections_page=connections_page, more_connections=len(connection_rows) > PAGE_SIZE,
                     recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,
