@@ -151,11 +151,17 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
 def event_counts(connection, sources, labels, filters, visible_rows, *, pc_history):
     """Count matches before pagination, reporting timeouts per source."""
     conditions = PC_FILTERS if pc_history else HOST_FILTERS
-    query = sql.SQL("SELECT count(*) FROM ({}) AS source {}")
+    query = sql.SQL("""
+        SELECT count(*), array_agg(DISTINCT address ORDER BY address) FILTER (WHERE address IS NOT NULL)
+        FROM ({}) AS source {}
+    """)
     fallback_filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
     visible_counts = {}
-    for row in visible_rows:
-        visible_counts[row[1]] = visible_counts.get(row[1], 0) + 1
+    visible_ips = {}
+    for _, label, _, address, _, _ in visible_rows:
+        visible_counts[label] = visible_counts.get(label, 0) + 1
+        if address:
+            visible_ips.setdefault(label, set()).add(address)
 
     counts = []
     with connection.transaction():
@@ -163,21 +169,24 @@ def event_counts(connection, sources, labels, filters, visible_rows, *, pc_histo
         for label, source in zip(labels, sources, strict=True):
             try:
                 with connection.transaction():
-                    count, = connection.execute(query.format(source, conditions), filters).fetchone()
+                    count, addresses = connection.execute(query.format(source, conditions), filters).fetchone()
                 scope = "full"
             except errors.QueryCanceled:
                 try:
                     with connection.transaction():
-                        count, = connection.execute(
+                        count, addresses = connection.execute(
                             query.format(recent_source(source), conditions), fallback_filters,
                         ).fetchone()
                     scope = "recent"
                 except errors.QueryCanceled:
-                    count, scope = None, "unavailable"
+                    count, addresses, scope = None, None, "unavailable"
                 visible = visible_counts.get(label, 0)
                 if visible and (count is None or visible > count):
                     count, scope = visible, "page"
-            counts.append((label, count, scope))
+            observed_ips = set(addresses or ())
+            if scope != "full":
+                observed_ips.update(visible_ips.get(label, ()))
+            counts.append((label, count, scope, sorted(observed_ips)))
     return counts
 
 
