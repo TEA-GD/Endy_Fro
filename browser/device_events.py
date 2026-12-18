@@ -10,7 +10,7 @@ DATASETS = {
 }
 
 
-def event_union(connection, tables, visible_columns, time_columns):
+def event_sources(connection, tables, visible_columns, time_columns):
     queries = []
     for schema, table, oid in tables:
         if schema != "public" or table not in DATASETS:
@@ -39,45 +39,57 @@ def event_union(connection, tables, visible_columns, time_columns):
             moment=sql.Identifier(moment), label=sql.Literal(label),
             computer=field(names), address=field(addresses), destination=field(destinations),
             message=field(("message", "event_name", "event_type", "event_code")),
-            identity=field(("id", "event_id")),
+            identity=sql.Identifier("id") if "id" in columns else sql.SQL("NULL::bigint"),
             table=sql.Identifier(schema, table),
         ))
-    if queries:
-        return sql.SQL("WITH events AS ({}) ").format(sql.SQL(" UNION ALL ").join(queries))
-    return None
+    return queries
 
 
-def read_events(connection, events, filters, grouped, page, page_size):
-    if events is None:
+EVENT_FILTERS = sql.SQL("""
+    WHERE occurred_at IS NOT NULL
+      AND (%(computer)s = '' OR computer = lower(rtrim(%(computer)s, '.') COLLATE "default"))
+      AND (%(address)s = '' OR address = %(address)s OR destination = %(address)s)
+      AND (%(start)s::timestamptz IS NULL OR occurred_at >= %(start)s::timestamptz)
+      AND (%(end)s::timestamptz IS NULL OR occurred_at < %(end)s::timestamptz)
+""")
+
+
+def read_events(connection, sources, filters, grouped, page, page_size):
+    if not sources:
         return [], [], [], False
+
+    group_order = sql.SQL("computer NULLS LAST, address NULLS LAST, ") if grouped else sql.SQL("")
+    # A source cannot contribute rows below its own offset + limit to the
+    # combined page. Use the same ordering in both places to preserve ties.
+    limited = [
+        sql.SQL("(SELECT * FROM ({}) AS source {} ORDER BY {}occurred_at DESC, identity DESC LIMIT %(take)s)")
+        .format(source, EVENT_FILTERS, group_order)
+        for source in sources
+    ]
+    offset = (page - 1) * page_size
+    rows = connection.execute(sql.SQL("""
+        SELECT occurred_at, dataset, computer, address, destination, message
+        FROM ({}) AS events
+        ORDER BY {}occurred_at DESC, dataset, identity DESC
+        LIMIT %(limit)s OFFSET %(offset)s
+    """).format(sql.SQL(" UNION ALL ").join(limited), group_order), {
+        **filters, "take": offset + page_size + 1, "limit": page_size + 1, "offset": offset,
+    }).fetchall()
+
     options_unavailable = False
     try:
         with connection.transaction():
-            options = connection.execute(events + sql.SQL("""
+            options = connection.execute(sql.SQL("""
                 SELECT DISTINCT kind, value
-                FROM events
+                FROM ({}) AS events
                 CROSS JOIN LATERAL (VALUES ('computer', computer), ('ip', address), ('ip', destination)) AS choices(kind, value)
                 WHERE value IS NOT NULL
                 ORDER BY kind, value
-            """)).fetchall()
+            """).format(sql.SQL(" UNION ALL ").join(sources))).fetchall()
     except errors.QueryCanceled:
         options = []
         options_unavailable = True
 
-    prefix = sql.SQL("computer NULLS LAST, address NULLS LAST, ") if grouped else sql.SQL("")
-    rows = connection.execute(events + sql.SQL("""
-        SELECT occurred_at, dataset, computer, address, destination, message
-        FROM events
-        WHERE occurred_at IS NOT NULL
-          AND (%(computer)s = '' OR computer = lower(rtrim(%(computer)s, '.') COLLATE "default"))
-          AND (%(address)s = '' OR address = %(address)s OR destination = %(address)s)
-          AND (%(start)s::timestamptz IS NULL OR occurred_at >= %(start)s::timestamptz)
-          AND (%(end)s::timestamptz IS NULL OR occurred_at < %(end)s::timestamptz)
-        ORDER BY {}occurred_at DESC, dataset, identity
-        LIMIT %(limit)s OFFSET %(offset)s
-    """).format(prefix), {
-        **filters, "limit": page_size + 1, "offset": (page - 1) * page_size,
-    }).fetchall()
     computers = [value for kind, value in options if kind == "computer"]
     addresses = [value for kind, value in options if kind == "ip"]
     return rows, computers, addresses, options_unavailable

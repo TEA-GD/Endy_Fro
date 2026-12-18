@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import event_union, read_events
+from device_events import event_sources, read_events
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -255,7 +255,7 @@ def create_app():
                 if any(len(value) > SEARCH_MAX_LENGTH or "\x00" in value for value in (computer, address)):
                     abort(400)
                 grouped = request.args.get("order") == "device"
-                events = event_union(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS)
+                events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS)
                 timeline_error = None
                 try:
                     rows, computers, addresses, options_unavailable = read_events(
