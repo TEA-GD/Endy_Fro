@@ -16,7 +16,8 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
     queries = []
     for schema, table, oid in tables:
         standard = DATASETS.get(table) if schema == "public" else None
-        if standard is None and not include_other_tables:
+        known_dataset = standard is not None
+        if not known_dataset and not include_other_tables:
             continue
         columns = dict(connection.execute(visible_columns, (oid,)))
         if standard is None:
@@ -49,7 +50,10 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
             moment=sql.Identifier(moment), label=sql.Literal(label),
             computer=field(names), address=field(addresses), destination=field(destinations),
             message=field(("message", "event_name", "event_type", "event_code")),
-            identity=sql.Identifier("id") if "id" in columns else sql.SQL("NULL::bigint"),
+            identity=(
+                sql.Identifier("id") if known_dataset and "id" in columns
+                else sql.SQL("hashtextextended(tableoid::text || ':' || ctid::text, 0)")
+            ),
             table=sql.Identifier(schema, table),
         ))
     return queries
