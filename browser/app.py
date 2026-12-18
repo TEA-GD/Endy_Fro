@@ -262,11 +262,11 @@ def create_app():
                     abort(400, "Введите имя компьютера или его часть.")
                 pc_history = order == "pc" and not (discover or host_search)
                 grouped = order == "device" and not pc_history
-                if pc_history and not (computer and address):
-                    abort(400, "Для истории компьютера укажите имя и IP-адрес из Kaspersky.")
+                if pc_history and not computer.split(".", 1)[0]:
+                    abort(400, "Для истории компьютера укажите его имя.")
                 if discover:
                     ksc_tables = [entry for entry in tables if entry[:2] == ("public", "ksc_events")]
-                    sources = event_sources(connection, ksc_tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=True)
+                    sources = event_sources(connection, ksc_tables, VISIBLE_COLUMNS, TIME_COLUMNS, ksc_identity_only=True)
                     filters = {"computer": computer, "address": address, "start": start, "end": end}
                     recent = False
                     timeline_error = None
@@ -288,7 +288,7 @@ def create_app():
                         page=page, has_next=len(candidates) > PAGE_SIZE, timeline_error=timeline_error,
                         recent_limit=RECENT_PER_SOURCE if recent else None,
                     )
-                events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=pc_history)
+                events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, include_other_tables=pc_history)
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
                 recent = not (pc_history or host_search) and start is None and end is None

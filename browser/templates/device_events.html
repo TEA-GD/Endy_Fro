@@ -29,8 +29,9 @@
   <a class="button" href="{{ url_for('index') }}">Сбросить</a>
 </form>
 {% if pc_history %}
-  <p><strong>{{ computer }} · {{ address }}</strong></p>
-  <p class="secondary">Kaspersky: совпадают имя и IP. Агент: совпадает имя. 2FA: совпадает IP источника. Если IP менял владельца, сузьте период.</p>
+  <p><strong>{{ computer.split('.', 1)[0] }}</strong></p>
+  <p class="secondary">События объединены по имени до первой точки, без учёта регистра.
+    {% if address %}Также показаны события 2FA с IP источника {{ address }}.{% endif %}</p>
 {% endif %}
 {% if recent_limit and discover %}
   <p class="secondary">Поиск ограничен {{ recent_limit }} последними записями Kaspersky в заданном периоде.</p>
@@ -44,6 +45,9 @@
 {% if timeline_error %}
   <p role="alert">{{ timeline_error }}</p>
 {% elif discover %}
+{% if computer and computer.split('.', 1)[0] %}
+  <p><a class="button" href="{{ url_for('index', order='pc', computer=computer, start=date_from, end=date_before) }}">Открыть историю по имени {{ computer.split('.', 1)[0] }}</a></p>
+{% endif %}
 <div class="panel scroll" tabindex="0" role="region" aria-label="Компьютеры из Kaspersky">
   <table>
     <thead><tr><th>Компьютер</th><th>IP-адрес</th><th>Последнее событие Kaspersky</th><th>Действие</th></tr></thead>

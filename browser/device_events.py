@@ -12,17 +12,21 @@ DATASETS = {
 }
 
 
-def event_sources(connection, tables, visible_columns, time_columns, *, pc_history=False):
+def event_sources(connection, tables, visible_columns, time_columns, *, ksc_identity_only=False, include_other_tables=False):
     queries = []
     for schema, table, oid in tables:
-        if schema != "public" or table not in DATASETS:
+        standard = DATASETS.get(table) if schema == "public" else None
+        if standard is None and not include_other_tables:
             continue
-        label, names, addresses, destinations = DATASETS[table]
-        if pc_history and table == "mikrotik_events":
-            continue
-        if pc_history and table == "ksc_events":
-            names = ("endpoint_name",)
         columns = dict(connection.execute(visible_columns, (oid,)))
+        if standard is None:
+            names = ("endpoint_name", "device_name", "hostname", "host", "computer_name")
+            if not any(name in columns for name in names):
+                continue
+            standard = (f"{schema}.{table}", names, ("endpoint_ip", "source_ip"), ("destination_ip",))
+        label, names, addresses, destinations = standard
+        if ksc_identity_only:
+            names = ("endpoint_name",)
         moment = next((name for name in time_columns if columns.get(name)), None)
         if not moment:
             continue
@@ -70,13 +74,8 @@ HOST_FILTERS = DATE_FILTERS + sql.SQL("""
 """)
 
 PC_FILTERS = DATE_FILTERS + sql.SQL("""
-      AND CASE dataset
-          WHEN 'Kaspersky' THEN computer = lower(rtrim(%(computer)s, '.') COLLATE "default")
-                               AND address = %(address)s
-          WHEN 'Агент' THEN computer = lower(rtrim(%(computer)s, '.') COLLATE "default")
-          WHEN '2FA' THEN address = %(address)s
-          ELSE false
-      END
+      AND (split_part(computer, '.', 1) = split_part(lower(%(computer)s COLLATE "default"), '.', 1)
+           OR (dataset = '2FA' AND %(address)s <> '' AND address = %(address)s))
 """)
 
 
