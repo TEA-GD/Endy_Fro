@@ -1,4 +1,4 @@
-<div class="table-heading"><h1>{{ "История компьютера" if pc_history else ("Поиск компьютера" if discover else "Все события") }}</h1></div>
+<div class="table-heading"><h1>{{ "История компьютера" if pc_history else ("События по имени компьютера" if host_search else ("Поиск компьютера" if discover else "Все события")) }}</h1></div>
 <form class="log-search" method="get" action="{{ url_for('index') }}">
   <label for="event-computer">Компьютер</label>
   <input type="search" id="event-computer" name="computer" list="event-computers" value="{{ computer }}" maxlength="200" placeholder="Все компьютеры">
@@ -24,6 +24,7 @@
     <input type="datetime-local" id="event-end" name="end" value="{{ date_before }}">
   </fieldset>
   <button class="button" type="submit">Применить</button>
+  <button class="button" type="submit" name="view" value="hosts">Найти по имени</button>
   <button class="button" type="submit" name="view" value="pc">История компьютера</button>
   <a class="button" href="{{ url_for('index') }}">Сбросить</a>
 </form>
@@ -82,8 +83,8 @@
   </div>
   <nav class="pagination" aria-label="Страницы событий">
     <span>Страница {{ page }}</span>
-    {% if page > 1 %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page-1) }}">Назад</a>{% endif %}
-    {% if has_next %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
+    {% if page > 1 %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, view='hosts' if host_search else none, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page-1) }}">Назад</a>{% endif %}
+    {% if has_next %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, view='hosts' if host_search else none, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
   </nav>
 </div>
 {% endif %}

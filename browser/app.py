@@ -255,8 +255,12 @@ def create_app():
                 if any(len(value) > SEARCH_MAX_LENGTH or "\x00" in value for value in (computer, address)):
                     abort(400)
                 order = request.args.get("order", "time")
-                discover = request.args.get("view") == "pc"
-                pc_history = order == "pc" and not discover
+                view = request.args.get("view")
+                discover = view == "pc"
+                host_search = view == "hosts"
+                if host_search and not computer.strip("."):
+                    abort(400, "Введите имя компьютера или его часть.")
+                pc_history = order == "pc" and not (discover or host_search)
                 grouped = order == "device" and not pc_history
                 if pc_history and not (computer and address):
                     abort(400, "Для истории компьютера укажите имя и IP-адрес из Kaspersky.")
@@ -287,13 +291,14 @@ def create_app():
                 events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=pc_history)
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
-                recent = not pc_history and start is None and end is None
+                recent = not (pc_history or host_search) and start is None and end is None
                 try:
                     with connection.transaction():
                         try:
                             with connection.transaction():
                                 rows, computers, addresses, options_unavailable = read_events(
                                     connection, events, filters, grouped, page, PAGE_SIZE, recent=recent, pc_history=pc_history,
+                                    host_search=host_search,
                                 )
                         except psycopg.errors.QueryCanceled:
                             if recent:
@@ -301,6 +306,7 @@ def create_app():
                             recent = True
                             rows, computers, addresses, options_unavailable = read_events(
                                 connection, events, filters, grouped, page, PAGE_SIZE, recent=True, pc_history=pc_history,
+                                host_search=host_search,
                             )
                 except psycopg.errors.QueryCanceled:
                     app.logger.warning("Unified event query timed out (SQLSTATE 57014)")
@@ -310,7 +316,7 @@ def create_app():
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
                     timeline=True, grouped=grouped, pc_history=pc_history, timeline_rows=rows[:PAGE_SIZE],
-                    timeline_error=timeline_error, recent_limit=RECENT_PER_SOURCE if recent else None,
+                    timeline_error=timeline_error, host_search=host_search, recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,
                     options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,
                     page=page, has_next=len(rows) > PAGE_SIZE,

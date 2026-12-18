@@ -63,6 +63,12 @@ EVENT_FILTERS = DATE_FILTERS + sql.SQL("""
 """)
 
 
+HOST_FILTERS = DATE_FILTERS + sql.SQL("""
+      AND strpos(computer COLLATE "default", lower(rtrim(%(computer)s, '.') COLLATE "default")) > 0
+      AND (%(address)s = '' OR strpos(address, %(address)s) > 0
+                           OR strpos(destination, %(address)s) > 0)
+""")
+
 PC_FILTERS = DATE_FILTERS + sql.SQL("""
       AND CASE dataset
           WHEN 'Kaspersky' THEN computer = lower(rtrim(%(computer)s, '.') COLLATE "default")
@@ -102,7 +108,7 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
     }).fetchall()
 
 
-def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False):
+def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False, host_search=False):
     if not sources:
         return [], [], [], False
 
@@ -113,9 +119,10 @@ def read_events(connection, sources, filters, grouped, page, page_size, *, recen
     group_order = sql.SQL("computer NULLS LAST, address NULLS LAST, ") if grouped else sql.SQL("")
     # A source cannot contribute rows below its own offset + limit to the
     # combined page. Use the same ordering in both places to preserve ties.
+    conditions = PC_FILTERS if pc_history else HOST_FILTERS if host_search else EVENT_FILTERS
     limited = [
         sql.SQL("(SELECT * FROM ({}) AS source {} ORDER BY {}occurred_at DESC, identity DESC LIMIT %(take)s)")
-        .format(source, PC_FILTERS if pc_history else EVENT_FILTERS, group_order)
+        .format(source, conditions, group_order)
         for source in sources
     ]
     offset = (page - 1) * page_size
