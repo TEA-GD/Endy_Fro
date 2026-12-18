@@ -287,7 +287,7 @@ def create_app():
                 events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=pc_history)
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
-                recent = start is None and end is None
+                recent = not pc_history and start is None and end is None
                 try:
                     with connection.transaction():
                         try:
