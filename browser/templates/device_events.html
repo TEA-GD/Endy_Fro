@@ -1,4 +1,4 @@
-<div class="table-heading"><h1>{{ "История компьютера" if pc_history else "Все события" }}</h1></div>
+<div class="table-heading"><h1>{{ "История компьютера" if pc_history else ("Поиск компьютера" if discover else "Все события") }}</h1></div>
 <form class="log-search" method="get" action="{{ url_for('index') }}">
   <label for="event-computer">Компьютер</label>
   <input type="search" id="event-computer" name="computer" list="event-computers" value="{{ computer }}" maxlength="200" placeholder="Все компьютеры">
@@ -14,7 +14,7 @@
   <select id="event-order" name="order">
     <option value="device"{% if grouped %} selected{% endif %}>По компьютеру и IP</option>
     <option value="time"{% if not grouped and not pc_history %} selected{% endif %}>Сначала новые</option>
-    <option value="pc"{% if pc_history %} selected{% endif %}>История компьютера</option>
+    {% if pc_history %}<option value="pc"{% if pc_history %} selected{% endif %}>История компьютера</option>{% endif %}
   </select>
   <fieldset class="log-period">
     <legend>Период</legend>
@@ -31,7 +31,9 @@
   <p><strong>{{ computer }} · {{ address }}</strong></p>
   <p class="secondary">Kaspersky: совпадают имя и IP. Агент: совпадает имя. 2FA: совпадает IP источника. Если IP менял владельца, сузьте период.</p>
 {% endif %}
-{% if recent_limit %}
+{% if recent_limit and discover %}
+  <p class="secondary">Поиск ограничен {{ recent_limit }} последними записями Kaspersky в заданном периоде.</p>
+{% elif recent_limit %}
   <p class="secondary">Поиск и список IP охватывают до {{ recent_limit }} последних записей каждого источника{% if date_from or date_before %} в выбранном периоде{% endif %}.
     {% if not date_from and not date_before %}Укажите период для поиска по более ранним записям.{% endif %}</p>
 {% endif %}
@@ -40,6 +42,25 @@
 {% endif %}
 {% if timeline_error %}
   <p role="alert">{{ timeline_error }}</p>
+{% elif discover %}
+<div class="panel scroll" tabindex="0" role="region" aria-label="Компьютеры из Kaspersky">
+  <table>
+    <thead><tr><th>Компьютер</th><th>IP-адрес</th><th>Последнее событие Kaspersky</th><th>Действие</th></tr></thead>
+    <tbody>
+      {% for name, ip, last_seen in candidates %}
+        <tr><td>{{ name }}</td><td>{{ ip }}</td><td>{{ last_seen }}</td>
+          <td><a class="button" href="{{ url_for('index', order='pc', computer=name, ip=ip, start=date_from, end=date_before) }}">Открыть историю</a></td></tr>
+      {% else %}
+        <tr><td colspan="4">Компьютеры с таким именем или IP не найдены в Kaspersky.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<nav class="pagination" aria-label="Страницы компьютеров">
+  <span>Страница {{ page }}</span>
+  {% if page > 1 %}<a class="button" href="{{ url_for('index', view='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page-1) }}">Назад</a>{% endif %}
+  {% if has_next %}<a class="button" href="{{ url_for('index', view='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
+</nav>
 {% else %}
 <div class="panel">
   <div class="scroll" tabindex="0" role="region" aria-label="События всех источников">

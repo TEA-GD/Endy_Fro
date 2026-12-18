@@ -74,16 +74,40 @@ PC_FILTERS = DATE_FILTERS + sql.SQL("""
 """)
 
 
+def recent_source(source):
+    return sql.SQL("""
+        SELECT * FROM ({}) AS recent_source {}
+        ORDER BY occurred_at DESC, identity DESC LIMIT %(recent_limit)s
+    """).format(source, DATE_FILTERS)
+
+
+def find_devices(connection, sources, filters, page, page_size, *, recent=False):
+    if not sources:
+        return []
+    source = sources[0]
+    if recent:
+        source = recent_source(source)
+        filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
+    return connection.execute(sql.SQL("""
+        SELECT computer, address, max(occurred_at) AS last_seen
+        FROM ({}) AS events {}
+          AND computer IS NOT NULL AND address IS NOT NULL
+          AND strpos(computer COLLATE "default", lower(%(computer)s COLLATE "default")) > 0
+          AND strpos(address, %(address)s) > 0
+        GROUP BY computer, address
+        ORDER BY last_seen DESC, computer, address
+        LIMIT %(limit)s OFFSET %(offset)s
+    """).format(source, DATE_FILTERS), {
+        **filters, "limit": page_size + 1, "offset": (page - 1) * page_size,
+    }).fetchall()
+
+
 def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False):
     if not sources:
         return [], [], [], False
 
     if recent:
-        sources = [
-            sql.SQL("SELECT * FROM ({}) AS recent_source {} ORDER BY occurred_at DESC, identity DESC LIMIT %(recent_limit)s")
-            .format(source, DATE_FILTERS)
-            for source in sources
-        ]
+        sources = [recent_source(source) for source in sources]
         filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
 
     group_order = sql.SQL("computer NULLS LAST, address NULLS LAST, ") if grouped else sql.SQL("")

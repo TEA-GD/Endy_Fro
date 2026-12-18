@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, event_sources, read_events
+from device_events import RECENT_PER_SOURCE, event_sources, find_devices, read_events
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -255,10 +255,35 @@ def create_app():
                 if any(len(value) > SEARCH_MAX_LENGTH or "\x00" in value for value in (computer, address)):
                     abort(400)
                 order = request.args.get("order", "time")
-                pc_history = order == "pc" or request.args.get("view") == "pc"
+                discover = request.args.get("view") == "pc"
+                pc_history = order == "pc" and not discover
                 grouped = order == "device" and not pc_history
                 if pc_history and not (computer and address):
                     abort(400, "Для истории компьютера укажите имя и IP-адрес из Kaspersky.")
+                if discover:
+                    ksc_tables = [entry for entry in tables if entry[:2] == ("public", "ksc_events")]
+                    sources = event_sources(connection, ksc_tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=True)
+                    filters = {"computer": computer, "address": address, "start": start, "end": end}
+                    recent = False
+                    timeline_error = None
+                    try:
+                        try:
+                            with connection.transaction():
+                                candidates = find_devices(connection, sources, filters, page, PAGE_SIZE)
+                        except psycopg.errors.QueryCanceled:
+                            recent = True
+                            with connection.transaction():
+                                candidates = find_devices(connection, sources, filters, page, PAGE_SIZE, recent=True)
+                    except psycopg.errors.QueryCanceled:
+                        candidates = []
+                        timeline_error = "Поиск компьютеров занял слишком много времени. Сократите период."
+                    return render_template(
+                        "index.html", database=database, tables=tables, selected=None,
+                        timeline=True, discover=True, candidates=candidates[:PAGE_SIZE],
+                        computer=computer, address=address, date_from=date_from, date_before=date_before,
+                        page=page, has_next=len(candidates) > PAGE_SIZE, timeline_error=timeline_error,
+                        recent_limit=RECENT_PER_SOURCE if recent else None,
+                    )
                 events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=pc_history)
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
