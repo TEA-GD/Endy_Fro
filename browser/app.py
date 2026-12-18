@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, event_sources, find_devices, read_events
+from device_events import RECENT_PER_SOURCE, event_sources, find_devices, pc_addresses, read_events
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -294,6 +294,15 @@ def create_app():
                 events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, include_other_tables=pc_history)
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
+                inferred_addresses = []
+                address_lookup_limited = False
+                if pc_history:
+                    ksc = [entry for entry in tables if entry[:2] == ("public", "ksc_events")]
+                    ksc_sources = event_sources(
+                        connection, ksc, VISIBLE_COLUMNS, TIME_COLUMNS, ksc_identity_only=True,
+                    )
+                    inferred_addresses, address_lookup_limited = pc_addresses(connection, ksc_sources, filters)
+                    filters["pc_addresses"] = inferred_addresses
                 recent = not (pc_history or host_search) and start is None and end is None
                 try:
                     with connection.transaction():
@@ -319,7 +328,9 @@ def create_app():
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
                     timeline=True, grouped=grouped, pc_history=pc_history, timeline_rows=rows[:PAGE_SIZE],
-                    timeline_error=timeline_error, host_search=host_search, recent_limit=RECENT_PER_SOURCE if recent else None,
+                    timeline_error=timeline_error, host_search=host_search,
+                    inferred_addresses=inferred_addresses, address_lookup_limited=address_lookup_limited,
+                    recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,
                     options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,
                     page=page, has_next=len(rows) > PAGE_SIZE,

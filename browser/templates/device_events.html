@@ -31,7 +31,11 @@
 {% if pc_history %}
   <p><strong>{{ computer.split('.', 1)[0] }}</strong></p>
   <p class="secondary">События объединены по имени до первой точки, без учёта регистра.
-    {% if address %}Также показаны события 2FA с IP источника {{ address }}.{% endif %}</p>
+    {% if inferred_addresses %}События 2FA добавлены по IP источника: {{ inferred_addresses|join(', ') }}.
+      Если адрес переходил к другому устройству, задайте период.{% endif %}</p>
+  {% if address_lookup_limited %}
+    <p role="status">Поиск IP в Kaspersky ограничен по времени. Для более полного сопоставления задайте период.</p>
+  {% endif %}
 {% endif %}
 {% if recent_limit and discover %}
   <p class="secondary">Поиск ограничен {{ recent_limit }} последними записями каждого источника в заданном периоде.</p>

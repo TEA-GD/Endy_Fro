@@ -79,7 +79,7 @@ HOST_FILTERS = DATE_FILTERS + sql.SQL("""
 
 PC_FILTERS = DATE_FILTERS + sql.SQL("""
       AND (split_part(computer, '.', 1) = split_part(lower(%(computer)s COLLATE "default"), '.', 1)
-           OR (dataset = '2FA' AND %(address)s <> '' AND address = %(address)s))
+           OR (dataset = '2FA' AND address = ANY(%(pc_addresses)s::text[])))
 """)
 
 
@@ -88,6 +88,33 @@ def recent_source(source):
         SELECT * FROM ({}) AS recent_source {}
         ORDER BY occurred_at DESC, identity DESC LIMIT %(recent_limit)s
     """).format(source, DATE_FILTERS)
+
+
+def pc_addresses(connection, sources, filters):
+    """Find addresses observed for the selected short hostname in Kaspersky."""
+    if filters["address"]:
+        return [filters["address"]], False
+    if not sources:
+        return [], False
+    source = sources[0]
+    query = sql.SQL("""
+        SELECT DISTINCT address
+        FROM ({}) AS ksc_events {}
+          AND address IS NOT NULL
+          AND split_part(computer, '.', 1) = split_part(lower(%(computer)s COLLATE "default"), '.', 1)
+        ORDER BY address
+    """)
+    try:
+        with connection.transaction():
+            return [ip for ip, in connection.execute(query.format(source, DATE_FILTERS), filters)], False
+    except errors.QueryCanceled:
+        try:
+            with connection.transaction():
+                latest = recent_source(source)
+                scoped = {**filters, "recent_limit": RECENT_PER_SOURCE}
+                return [ip for ip, in connection.execute(query.format(latest, DATE_FILTERS), scoped)], True
+        except errors.QueryCanceled:
+            return [], True
 
 
 def find_devices(connection, sources, filters, page, page_size, *, recent=False):
