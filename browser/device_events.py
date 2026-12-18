@@ -2,6 +2,8 @@
 
 from psycopg import errors, sql
 
+RECENT_PER_SOURCE = 5000
+
 DATASETS = {
     "agent_events": ("Агент", ("host",), ("source_ip",), ("destination_ip",)),
     "ksc_events": ("Kaspersky", ("endpoint_name", "host"), ("endpoint_ip",), ()),
@@ -45,18 +47,29 @@ def event_sources(connection, tables, visible_columns, time_columns):
     return queries
 
 
-EVENT_FILTERS = sql.SQL("""
+DATE_FILTERS = sql.SQL("""
     WHERE occurred_at IS NOT NULL
-      AND (%(computer)s = '' OR computer = lower(rtrim(%(computer)s, '.') COLLATE "default"))
-      AND (%(address)s = '' OR address = %(address)s OR destination = %(address)s)
       AND (%(start)s::timestamptz IS NULL OR occurred_at >= %(start)s::timestamptz)
       AND (%(end)s::timestamptz IS NULL OR occurred_at < %(end)s::timestamptz)
 """)
 
+EVENT_FILTERS = DATE_FILTERS + sql.SQL("""
+      AND (%(computer)s = '' OR computer = lower(rtrim(%(computer)s, '.') COLLATE "default"))
+      AND (%(address)s = '' OR address = %(address)s OR destination = %(address)s)
+""")
 
-def read_events(connection, sources, filters, grouped, page, page_size):
+
+def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False):
     if not sources:
         return [], [], [], False
+
+    if recent:
+        sources = [
+            sql.SQL("SELECT * FROM ({}) AS recent_source {} ORDER BY occurred_at DESC, identity DESC LIMIT %(recent_limit)s")
+            .format(source, DATE_FILTERS)
+            for source in sources
+        ]
+        filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
 
     group_order = sql.SQL("computer NULLS LAST, address NULLS LAST, ") if grouped else sql.SQL("")
     # A source cannot contribute rows below its own offset + limit to the
@@ -85,7 +98,9 @@ def read_events(connection, sources, filters, grouped, page, page_size):
                 CROSS JOIN LATERAL (VALUES ('computer', computer), ('ip', address), ('ip', destination)) AS choices(kind, value)
                 WHERE value IS NOT NULL
                 ORDER BY kind, value
-            """).format(sql.SQL(" UNION ALL ").join(sources))).fetchall()
+            """).format(sql.SQL(" UNION ALL ").join(sql.SQL("({})").format(source) for source in sources)),
+                filters if recent else None,
+            ).fetchall()
     except errors.QueryCanceled:
         options = []
         options_unavailable = True

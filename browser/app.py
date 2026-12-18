@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import event_sources, read_events
+from device_events import RECENT_PER_SOURCE, event_sources, read_events
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -257,24 +257,31 @@ def create_app():
                 grouped = request.args.get("order") == "device"
                 events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS)
                 timeline_error = None
+                filters = {"computer": computer, "address": address, "start": start, "end": end}
+                recent = start is None and end is None
                 try:
-                    rows, computers, addresses, options_unavailable = read_events(
-                        connection, events, {
-                            "computer": computer, "address": address, "start": start, "end": end,
-                        }, grouped, page, PAGE_SIZE,
-                    )
+                    with connection.transaction():
+                        try:
+                            with connection.transaction():
+                                rows, computers, addresses, options_unavailable = read_events(
+                                    connection, events, filters, grouped, page, PAGE_SIZE, recent=recent,
+                                )
+                        except psycopg.errors.QueryCanceled:
+                            if recent:
+                                raise
+                            recent = True
+                            rows, computers, addresses, options_unavailable = read_events(
+                                connection, events, filters, grouped, page, PAGE_SIZE, recent=True,
+                            )
                 except psycopg.errors.QueryCanceled:
                     app.logger.warning("Unified event query timed out (SQLSTATE 57014)")
                     rows, computers, addresses = [], [], []
                     options_unavailable = False
-                    timeline_error = (
-                        "Запрос событий занял слишком много времени. "
-                        "Сократите период или выберите порядок «Сначала новые»."
-                    )
+                    timeline_error = "Не удалось загрузить события вовремя. Укажите более короткий период."
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
                     timeline=True, grouped=grouped, timeline_rows=rows[:PAGE_SIZE],
-                    timeline_error=timeline_error,
+                    timeline_error=timeline_error, recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,
                     options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,
                     page=page, has_next=len(rows) > PAGE_SIZE,

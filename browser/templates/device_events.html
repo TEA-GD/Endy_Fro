@@ -25,6 +25,10 @@
   <button class="button" type="submit">Применить</button>
   <a class="button" href="{{ url_for('index') }}">Сбросить</a>
 </form>
+{% if recent_limit %}
+  <p class="secondary">Поиск и список IP охватывают до {{ recent_limit }} последних записей каждого источника{% if date_from or date_before %} в выбранном периоде{% endif %}.
+    {% if not date_from and not date_before %}Укажите период для поиска по более ранним записям.{% endif %}</p>
+{% endif %}
 {% if options_unavailable %}
   <p role="status">Список компьютеров и IP-адресов не успел загрузиться. Введите значение вручную.</p>
 {% endif %}
