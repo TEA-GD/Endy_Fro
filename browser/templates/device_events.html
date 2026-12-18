@@ -34,7 +34,7 @@
     {% if address %}Также показаны события 2FA с IP источника {{ address }}.{% endif %}</p>
 {% endif %}
 {% if recent_limit and discover %}
-  <p class="secondary">Поиск ограничен {{ recent_limit }} последними записями Kaspersky в заданном периоде.</p>
+  <p class="secondary">Поиск ограничен {{ recent_limit }} последними записями каждого источника в заданном периоде.</p>
 {% elif recent_limit %}
   <p class="secondary">Поиск и список IP охватывают до {{ recent_limit }} последних записей каждого источника{% if date_from or date_before %} в выбранном периоде{% endif %}.
     {% if not date_from and not date_before %}Укажите период для поиска по более ранним записям.{% endif %}</p>
@@ -48,15 +48,15 @@
 {% if computer and computer.split('.', 1)[0] %}
   <p><a class="button" href="{{ url_for('index', order='pc', computer=computer, start=date_from, end=date_before) }}">Открыть историю по имени {{ computer.split('.', 1)[0] }}</a></p>
 {% endif %}
-<div class="panel scroll" tabindex="0" role="region" aria-label="Компьютеры из Kaspersky">
+<div class="panel scroll" tabindex="0" role="region" aria-label="Компьютеры из Kaspersky и журналов агента">
   <table>
-    <thead><tr><th>Компьютер</th><th>IP-адрес</th><th>Последнее событие Kaspersky</th><th>Действие</th></tr></thead>
+    <thead><tr><th>Компьютер</th><th>IP-адрес</th><th>Последнее событие</th><th>Действие</th></tr></thead>
     <tbody>
       {% for name, ip, last_seen in candidates %}
-        <tr><td>{{ name }}</td><td>{{ ip }}</td><td>{{ last_seen }}</td>
+        <tr><td>{{ name }}</td><td>{{ ip or "—" }}</td><td>{{ last_seen }}</td>
           <td><a class="button" href="{{ url_for('index', order='pc', computer=name, ip=ip, start=date_from, end=date_before) }}">Открыть историю</a></td></tr>
       {% else %}
-        <tr><td colspan="4">Компьютеры с таким именем или IP не найдены в Kaspersky.</td></tr>
+        <tr><td colspan="4">Компьютеры с таким именем или IP не найдены в Kaspersky или журналах агента.</td></tr>
       {% endfor %}
     </tbody>
   </table>

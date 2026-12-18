@@ -82,6 +82,9 @@
                     <tr>{% for value in record %}
                       <td>
                         {% if value is none %}<span class="null">NULL</span>
+                        {% elif selected[:2] == ('public', 'agent_events') and columns[loop.index0] == 'host' and value %}
+                          <a href="{{ url_for('index', order='pc', computer=value, start=date_from, end=date_before) }}"
+                            title="Открыть историю компьютера">{{ value }}</a>
                         {% else %}{{ value|cell }}{% endif %}
                       </td>
                     {% endfor %}</tr>

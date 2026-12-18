@@ -26,7 +26,7 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
                 continue
             standard = (f"{schema}.{table}", names, ("endpoint_ip", "source_ip"), ("destination_ip",))
         label, names, addresses, destinations = standard
-        if ksc_identity_only:
+        if ksc_identity_only and table == "ksc_events":
             names = ("endpoint_name",)
         moment = next((name for name in time_columns if columns.get(name)), None)
         if not moment:
@@ -93,20 +93,20 @@ def recent_source(source):
 def find_devices(connection, sources, filters, page, page_size, *, recent=False):
     if not sources:
         return []
-    source = sources[0]
     if recent:
-        source = recent_source(source)
+        sources = [recent_source(source) for source in sources]
         filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
     return connection.execute(sql.SQL("""
         SELECT computer, address, max(occurred_at) AS last_seen
         FROM ({}) AS events {}
-          AND computer IS NOT NULL AND address IS NOT NULL
+          AND computer IS NOT NULL
+          AND (dataset <> 'Kaspersky' OR address IS NOT NULL)
           AND strpos(computer COLLATE "default", lower(%(computer)s COLLATE "default")) > 0
-          AND strpos(address, %(address)s) > 0
+          AND (%(address)s = '' OR strpos(address, %(address)s) > 0)
         GROUP BY computer, address
         ORDER BY last_seen DESC, computer, address
         LIMIT %(limit)s OFFSET %(offset)s
-    """).format(source, DATE_FILTERS), {
+    """).format(sql.SQL(" UNION ALL ").join(sql.SQL("({})").format(source) for source in sources), DATE_FILTERS), {
         **filters, "limit": page_size + 1, "offset": (page - 1) * page_size,
     }).fetchall()
 

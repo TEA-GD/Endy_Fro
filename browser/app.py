@@ -265,8 +265,11 @@ def create_app():
                 if pc_history and not computer.split(".", 1)[0]:
                     abort(400, "Для истории компьютера укажите его имя.")
                 if discover:
-                    ksc_tables = [entry for entry in tables if entry[:2] == ("public", "ksc_events")]
-                    sources = event_sources(connection, ksc_tables, VISIBLE_COLUMNS, TIME_COLUMNS, ksc_identity_only=True)
+                    identity_tables = [
+                        entry for entry in tables
+                        if entry[0] == "public" and entry[1] in {"ksc_events", "agent_events"}
+                    ]
+                    sources = event_sources(connection, identity_tables, VISIBLE_COLUMNS, TIME_COLUMNS, ksc_identity_only=True)
                     filters = {"computer": computer, "address": address, "start": start, "end": end}
                     recent = False
                     timeline_error = None
