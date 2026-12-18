@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, event_counts, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
+from device_events import RECENT_PER_SOURCE, connection_summary, event_counts, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -332,6 +332,17 @@ def create_app():
                     rows, computers, addresses = [], [], []
                     options_unavailable = False
                     timeline_error = "Не удалось загрузить события вовремя. Укажите более короткий период."
+                connections_page = request.args.get("connections_page", 1, type=int)
+                if not 1 <= connections_page <= 1_000_000:
+                    abort(400)
+                connection_rows, connection_error = [], None
+                if pc_history:
+                    agent_sources = [
+                        source for label, source in zip(source_labels, events, strict=True) if label == "Агент"
+                    ]
+                    connection_rows, connection_error = connection_summary(
+                        connection, agent_sources, filters, connections_page, PAGE_SIZE,
+                    )
                 counts = event_counts(
                     connection, events, source_labels, filters, rows[:PAGE_SIZE], pc_history=pc_history,
                 ) if (host_search or pc_history) and not timeline_error else []
@@ -341,6 +352,8 @@ def create_app():
                     timeline_error=timeline_error, host_search=host_search, counts=counts, count_limit=RECENT_PER_SOURCE,
                     inferred_addresses=inferred_addresses, address_lookup_limited=address_lookup_limited,
                     partial_sources=partial_sources, skipped_sources=skipped_sources,
+                    connection_rows=connection_rows[:PAGE_SIZE], connection_error=connection_error,
+                    connections_page=connections_page, more_connections=len(connection_rows) > PAGE_SIZE,
                     recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,
                     options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,

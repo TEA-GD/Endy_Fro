@@ -79,6 +79,34 @@
     </div>
   </section>
 {% endif %}
+{% if pc_history %}
+<section id="program-connections" aria-labelledby="program-connections-title">
+  <h2 id="program-connections-title">Сетевые подключения по программам</h2>
+  {% if connection_error %}
+    <p role="status">{{ connection_error }}</p>
+  {% elif connection_rows %}
+    <div class="panel scroll" tabindex="0" role="region" aria-label="Подключения из журнала агента">
+      <table>
+        <thead><tr><th>Программа</th><th>IP назначения</th><th>Порт</th><th>Событий</th></tr></thead>
+        <tbody>
+          {% for program, destination, port, count in connection_rows %}
+            <tr><td>{{ program }}</td><td>{{ destination }}</td><td>{{ port or '—' }}</td><td>{{ count }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>В журнале агента за этот период нет событий с именем программы и адресом назначения.</p>
+  {% endif %}
+  {% if connections_page > 1 or more_connections %}
+    <nav class="pagination" aria-label="Страницы подключений">
+      <span>Страница {{ connections_page }}</span>
+      {% if connections_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page-1, _anchor='program-connections') }}">Назад</a>{% endif %}
+      {% if more_connections %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page+1, _anchor='program-connections') }}">Далее</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endif %}
 {% if timeline_error %}
   <p role="alert">{{ timeline_error }}</p>
 {% elif discover %}
