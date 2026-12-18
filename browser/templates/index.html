@@ -14,6 +14,9 @@
   </header>
   <div class="layout">
     <aside>
+      <nav aria-label="Обзор событий">
+        <ul><li><a href="{{ url_for('index') }}" {% if timeline %}aria-current="page"{% endif %}>Все события</a></li></ul>
+      </nav>
       <h2>Таблицы</h2>
       <nav aria-label="Таблицы базы данных">
         {% for group in tables|groupby(0, case_sensitive=true) %}
@@ -36,6 +39,8 @@
         <h1>База данных недоступна</h1>
         <p role="alert">{{ error }}</p>
         <a class="button" href="{{ url_for('index') }}">Повторить</a>
+      {% elif timeline %}
+        {% include "device_events.html" %}
       {% elif selected %}
         <div class="table-heading">
           <div>

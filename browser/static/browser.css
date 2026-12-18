@@ -107,3 +107,9 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .archive-preview {
   max-height: 75vh; overflow: auto; padding: 1rem; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+.log-search select {
+  padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .35rem;
+  background: var(--surface); color: inherit; font: inherit;
+}
+.event-group td { background: #e4f3e9; color: var(--active); border-top: 1px solid var(--line); }

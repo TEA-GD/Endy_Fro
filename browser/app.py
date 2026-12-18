@@ -19,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
+from device_events import event_union, read_events
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -248,6 +249,25 @@ def create_app():
             connection.execute("SET LOCAL search_path = pg_catalog")
             tables = connection.execute(CATALOG).fetchall()
             database = connection.info.dbname
+            if table is None and not download:
+                computer = request.args.get("computer", "").strip()
+                address = request.args.get("ip", "").strip()
+                if any(len(value) > SEARCH_MAX_LENGTH or "\x00" in value for value in (computer, address)):
+                    abort(400)
+                grouped = request.args.get("order") != "time"
+                events = event_union(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS)
+                rows, computers, addresses, options_unavailable = read_events(
+                    connection, events, {
+                        "computer": computer, "address": address, "start": start, "end": end,
+                    }, grouped, page, PAGE_SIZE,
+                )
+                return render_template(
+                    "index.html", database=database, tables=tables, selected=None,
+                    timeline=True, grouped=grouped, timeline_rows=rows[:PAGE_SIZE],
+                    computers=computers, addresses=addresses, computer=computer, address=address,
+                    options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,
+                    page=page, has_next=len(rows) > PAGE_SIZE,
+                )
             selected = next((entry for entry in tables if entry[:2] == (schema, table)), None)
             if table is not None and selected is None:
                 abort(404)
