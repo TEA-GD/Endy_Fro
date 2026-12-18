@@ -1,0 +1,13 @@
+[Unit]
+Description=Build Endy daily PC summaries and CSV exports
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Environment="LOG_DATABASE_URL=dbname=endy_logs"
+ExecStart=/opt/endy-log-browser/.venv/bin/python /opt/endy-log-browser/ingestion/daily_pc_summaries.py --output-dir /var/lib/endy-pc-summaries
+StateDirectory=endy-pc-summaries
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=true

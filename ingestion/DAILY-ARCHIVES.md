@@ -230,3 +230,61 @@ and click **Open** to read a file. To remove older archives, select them,
 check the confirmation box, and click **Delete selected files**. The portal
 reports a result for each file and records the admin's action in the
 browser service journal.
+
+## Daily PC summaries and CSV exports
+
+Each run rebuilds one UTC day in these indexed PostgreSQL tables:
+
+| Table | One row per day and PC for each |
+|---|---|
+| `endy_daily.ksc_event_types` | Kaspersky event type and event name |
+| `endy_daily.observed_software` | Agent program |
+| `endy_daily.program_connections` | Agent program, destination IP and port |
+
+The rows include the first and last event timestamps and the event count.
+The PC key uses the first hostname label in lowercase. By default the job
+processes yesterday in UTC. The three CSV files use UTF-8 with BOM and are
+published to `/var/lib/endy-pc-summaries` by the supplied service. Rebuild a
+date when late imports arrive. The job replaces the summary rows and CSV
+files for that date, so a rerun does not accumulate counts.
+
+From the trusted Endy checkout at `/opt/endy-log-browser`:
+
+```sh
+sudo install -m 0644 ingestion/systemd/endy-daily-pc-summaries.service /etc/systemd/system/
+sudo install -m 0644 ingestion/systemd/endy-daily-pc-summaries.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now endy-daily-pc-summaries.timer
+sudo systemctl start endy-daily-pc-summaries.service
+sudo journalctl -u endy-daily-pc-summaries.service -n 30 --no-pager
+sudo ls -lh /var/lib/endy-pc-summaries
+```
+
+The service assumes a local `endy_logs` database and a PostgreSQL peer login
+as `postgres`. It runs daily at 00:15 UTC. To rebuild an earlier date:
+
+```sh
+sudo -u postgres env LOG_DATABASE_URL=dbname=endy_logs \
+  /opt/endy-log-browser/.venv/bin/python ingestion/daily_pc_summaries.py \
+  --date 2026-12-01 --output-dir /var/lib/endy-pc-summaries
+```
+
+To make the three tables visible in the portal's table browser, grant its
+existing read-only role access after the first successful run. Replace
+`endy_reader` below if the portal uses a different database role.
+
+```sh
+sudo -u postgres psql -X -d endy_logs <<'SQL'
+GRANT USAGE ON SCHEMA endy_daily TO endy_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA endy_daily TO endy_reader;
+SQL
+```
+
+Example query for an indexed daily summary:
+
+```sql
+SELECT *
+FROM endy_daily.observed_software
+WHERE pc = 'teddybear' AND day = DATE '2026-12-01'
+ORDER BY event_count DESC;
+```
