@@ -68,11 +68,12 @@ def read_events(connection, events, filters, grouped, page, page_size):
     rows = connection.execute(events + sql.SQL("""
         SELECT occurred_at, dataset, computer, address, destination, message
         FROM events
-        WHERE (%(computer)s = '' OR computer = lower(rtrim(%(computer)s, '.') COLLATE "default"))
+        WHERE occurred_at IS NOT NULL
+          AND (%(computer)s = '' OR computer = lower(rtrim(%(computer)s, '.') COLLATE "default"))
           AND (%(address)s = '' OR address = %(address)s OR destination = %(address)s)
           AND (%(start)s::timestamptz IS NULL OR occurred_at >= %(start)s::timestamptz)
           AND (%(end)s::timestamptz IS NULL OR occurred_at < %(end)s::timestamptz)
-        ORDER BY {}occurred_at DESC NULLS LAST, dataset, identity
+        ORDER BY {}occurred_at DESC, dataset, identity
         LIMIT %(limit)s OFFSET %(offset)s
     """).format(prefix), {
         **filters, "limit": page_size + 1, "offset": (page - 1) * page_size,

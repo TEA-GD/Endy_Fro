@@ -28,6 +28,9 @@
 {% if options_unavailable %}
   <p role="status">Список компьютеров и IP-адресов не успел загрузиться. Введите значение вручную.</p>
 {% endif %}
+{% if timeline_error %}
+  <p role="alert">{{ timeline_error }}</p>
+{% else %}
 <div class="panel">
   <div class="scroll" tabindex="0" role="region" aria-label="События всех источников">
     <table>
@@ -50,3 +53,4 @@
     {% if has_next %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, order='device' if grouped else 'time', start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
   </nav>
 </div>
+{% endif %}

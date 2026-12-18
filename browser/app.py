@@ -254,16 +254,27 @@ def create_app():
                 address = request.args.get("ip", "").strip()
                 if any(len(value) > SEARCH_MAX_LENGTH or "\x00" in value for value in (computer, address)):
                     abort(400)
-                grouped = request.args.get("order") != "time"
+                grouped = request.args.get("order") == "device"
                 events = event_union(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS)
-                rows, computers, addresses, options_unavailable = read_events(
-                    connection, events, {
-                        "computer": computer, "address": address, "start": start, "end": end,
-                    }, grouped, page, PAGE_SIZE,
-                )
+                timeline_error = None
+                try:
+                    rows, computers, addresses, options_unavailable = read_events(
+                        connection, events, {
+                            "computer": computer, "address": address, "start": start, "end": end,
+                        }, grouped, page, PAGE_SIZE,
+                    )
+                except psycopg.errors.QueryCanceled:
+                    app.logger.warning("Unified event query timed out (SQLSTATE 57014)")
+                    rows, computers, addresses = [], [], []
+                    options_unavailable = False
+                    timeline_error = (
+                        "Запрос событий занял слишком много времени. "
+                        "Сократите период или выберите порядок «Сначала новые»."
+                    )
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
                     timeline=True, grouped=grouped, timeline_rows=rows[:PAGE_SIZE],
+                    timeline_error=timeline_error,
                     computers=computers, addresses=addresses, computer=computer, address=address,
                     options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,
                     page=page, has_next=len(rows) > PAGE_SIZE,
