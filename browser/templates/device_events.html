@@ -1,4 +1,4 @@
-<div class="table-heading"><h1>Все события</h1></div>
+<div class="table-heading"><h1>{{ "История компьютера" if pc_history else "Все события" }}</h1></div>
 <form class="log-search" method="get" action="{{ url_for('index') }}">
   <label for="event-computer">Компьютер</label>
   <input type="search" id="event-computer" name="computer" list="event-computers" value="{{ computer }}" maxlength="200" placeholder="Все компьютеры">
@@ -13,7 +13,8 @@
   <label for="event-order">Порядок</label>
   <select id="event-order" name="order">
     <option value="device"{% if grouped %} selected{% endif %}>По компьютеру и IP</option>
-    <option value="time"{% if not grouped %} selected{% endif %}>Сначала новые</option>
+    <option value="time"{% if not grouped and not pc_history %} selected{% endif %}>Сначала новые</option>
+    <option value="pc"{% if pc_history %} selected{% endif %}>История компьютера</option>
   </select>
   <fieldset class="log-period">
     <legend>Период</legend>
@@ -25,6 +26,10 @@
   <button class="button" type="submit">Применить</button>
   <a class="button" href="{{ url_for('index') }}">Сбросить</a>
 </form>
+{% if pc_history %}
+  <p><strong>{{ computer }} · {{ address }}</strong></p>
+  <p class="secondary">Kaspersky: совпадают имя и IP. Агент: совпадает имя. 2FA: совпадает IP источника. Если IP менял владельца, сузьте период.</p>
+{% endif %}
 {% if recent_limit %}
   <p class="secondary">Поиск и список IP охватывают до {{ recent_limit }} последних записей каждого источника{% if date_from or date_before %} в выбранном периоде{% endif %}.
     {% if not date_from and not date_before %}Укажите период для поиска по более ранним записям.{% endif %}</p>
@@ -44,7 +49,9 @@
           {% if grouped and loop.changed(name, ip) %}
             <tr class="event-group"><td colspan="6"><strong>{{ name or 'Без имени' }} · {{ ip or 'Без IP' }}</strong></td></tr>
           {% endif %}
-          <tr><td>{{ time or '—' }}</td><td>{{ source }}</td><td>{{ name or '—' }}</td><td>{{ ip or '—' }}</td><td>{{ destination or '—' }}</td><td>{{ message or '—' }}</td></tr>
+          <tr><td>{{ time or '—' }}</td><td>{{ source }}</td><td>{% if source == 'Kaspersky' and name and ip and not pc_history %}
+            <a class="button" href="{{ url_for('index', order='pc', computer=name, ip=ip, start=date_from, end=date_before) }}">{{ name }}</a>
+          {% else %}{{ name or '—' }}{% endif %}</td><td>{{ ip or '—' }}</td><td>{{ destination or '—' }}</td><td>{{ message or '—' }}</td></tr>
         {% else %}
           <tr><td colspan="6">События не найдены.</td></tr>
         {% endfor %}
@@ -53,8 +60,8 @@
   </div>
   <nav class="pagination" aria-label="Страницы событий">
     <span>Страница {{ page }}</span>
-    {% if page > 1 %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, order='device' if grouped else 'time', start=date_from, end=date_before, page=page-1) }}">Назад</a>{% endif %}
-    {% if has_next %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, order='device' if grouped else 'time', start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
+    {% if page > 1 %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page-1) }}">Назад</a>{% endif %}
+    {% if has_next %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
   </nav>
 </div>
 {% endif %}

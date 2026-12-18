@@ -254,8 +254,12 @@ def create_app():
                 address = request.args.get("ip", "").strip()
                 if any(len(value) > SEARCH_MAX_LENGTH or "\x00" in value for value in (computer, address)):
                     abort(400)
-                grouped = request.args.get("order") == "device"
-                events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS)
+                order = request.args.get("order", "time")
+                grouped = order == "device"
+                pc_history = order == "pc"
+                if pc_history and not (computer and address):
+                    abort(400, "Для истории компьютера укажите имя и IP-адрес из Kaspersky.")
+                events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=pc_history)
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
                 recent = start is None and end is None
@@ -264,14 +268,14 @@ def create_app():
                         try:
                             with connection.transaction():
                                 rows, computers, addresses, options_unavailable = read_events(
-                                    connection, events, filters, grouped, page, PAGE_SIZE, recent=recent,
+                                    connection, events, filters, grouped, page, PAGE_SIZE, recent=recent, pc_history=pc_history,
                                 )
                         except psycopg.errors.QueryCanceled:
                             if recent:
                                 raise
                             recent = True
                             rows, computers, addresses, options_unavailable = read_events(
-                                connection, events, filters, grouped, page, PAGE_SIZE, recent=True,
+                                connection, events, filters, grouped, page, PAGE_SIZE, recent=True, pc_history=pc_history,
                             )
                 except psycopg.errors.QueryCanceled:
                     app.logger.warning("Unified event query timed out (SQLSTATE 57014)")
@@ -280,7 +284,7 @@ def create_app():
                     timeline_error = "Не удалось загрузить события вовремя. Укажите более короткий период."
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
-                    timeline=True, grouped=grouped, timeline_rows=rows[:PAGE_SIZE],
+                    timeline=True, grouped=grouped, pc_history=pc_history, timeline_rows=rows[:PAGE_SIZE],
                     timeline_error=timeline_error, recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,
                     options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,

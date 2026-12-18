@@ -12,12 +12,16 @@ DATASETS = {
 }
 
 
-def event_sources(connection, tables, visible_columns, time_columns):
+def event_sources(connection, tables, visible_columns, time_columns, *, pc_history=False):
     queries = []
     for schema, table, oid in tables:
         if schema != "public" or table not in DATASETS:
             continue
         label, names, addresses, destinations = DATASETS[table]
+        if pc_history and table == "mikrotik_events":
+            continue
+        if pc_history and table == "ksc_events":
+            names = ("endpoint_name",)
         columns = dict(connection.execute(visible_columns, (oid,)))
         moment = next((name for name in time_columns if columns.get(name)), None)
         if not moment:
@@ -31,7 +35,7 @@ def event_sources(connection, tables, visible_columns, time_columns):
             return sql.SQL("coalesce({}, NULL::text)").format(sql.SQL(", ").join(options)) if options else sql.SQL("NULL::text")
 
         queries.append(sql.SQL("""
-            SELECT {moment} AS occurred_at, {label} AS dataset,
+            SELECT {moment} AS occurred_at, {label}::text AS dataset,
                    lower(rtrim({computer}, '.') COLLATE "default") AS computer,
                    split_part({address}, '/', 1) AS address,
                    split_part({destination}, '/', 1) AS destination,
@@ -59,7 +63,18 @@ EVENT_FILTERS = DATE_FILTERS + sql.SQL("""
 """)
 
 
-def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False):
+PC_FILTERS = DATE_FILTERS + sql.SQL("""
+      AND CASE dataset
+          WHEN 'Kaspersky' THEN computer = lower(rtrim(%(computer)s, '.') COLLATE "default")
+                               AND address = %(address)s
+          WHEN 'Агент' THEN computer = lower(rtrim(%(computer)s, '.') COLLATE "default")
+          WHEN '2FA' THEN address = %(address)s
+          ELSE false
+      END
+""")
+
+
+def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False):
     if not sources:
         return [], [], [], False
 
@@ -76,7 +91,7 @@ def read_events(connection, sources, filters, grouped, page, page_size, *, recen
     # combined page. Use the same ordering in both places to preserve ties.
     limited = [
         sql.SQL("(SELECT * FROM ({}) AS source {} ORDER BY {}occurred_at DESC, identity DESC LIMIT %(take)s)")
-        .format(source, EVENT_FILTERS, group_order)
+        .format(source, PC_FILTERS if pc_history else EVENT_FILTERS, group_order)
         for source in sources
     ]
     offset = (page - 1) * page_size
