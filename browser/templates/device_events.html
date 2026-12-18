@@ -56,7 +56,7 @@
   <section aria-label="Количество совпадений по источникам">
     <h2>Найдено по источникам</h2>
     <div class="metrics">
-      {% for label, count, scope, observed_ips in counts %}
+      {% for label, count, scope, observed_ips, observed_accounts in counts %}
         <div>
           <span>{{ label }}</span>
           <strong>{{ count if count is not none else 'Не удалось подсчитать' }}</strong>
@@ -66,6 +66,12 @@
             <span>IP компьютера или источника{% if scope != 'full' %} (частичный список){% endif %}</span>
             <ul>
               {% for ip in observed_ips %}<li><code>{{ ip }}</code></li>{% endfor %}
+            </ul>
+          {% endif %}
+          {% if observed_accounts %}
+            <span>Пользователи{% if scope != 'full' %} (частичный список){% endif %}</span>
+            <ul>
+              {% for account in observed_accounts %}<li>{{ account }}</li>{% endfor %}
             </ul>
           {% endif %}
         </div>
@@ -103,7 +109,7 @@
     <table>
       <thead><tr><th>Время</th><th>Источник</th><th>Компьютер</th><th>IP компьютера или источника</th><th>IP назначения</th><th>Сообщение</th></tr></thead>
       <tbody>
-        {% for time, source, name, ip, destination, message in timeline_rows %}
+        {% for time, source, name, ip, destination, message, account in timeline_rows %}
           {% if grouped and loop.changed(name, ip) %}
             <tr class="event-group"><td colspan="6"><strong>{{ name or 'Без имени' }} · {{ ip or 'Без IP' }}</strong></td></tr>
           {% endif %}

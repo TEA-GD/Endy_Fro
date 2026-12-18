@@ -51,12 +51,13 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
                    lower(rtrim({computer}, '.') COLLATE "default") AS computer,
                    split_part({address}, '/', 1) AS address,
                    split_part({destination}, '/', 1) AS destination,
-                   {message} AS message, {identity} AS identity, {search_text} AS search_text
+                   {message} AS message, {account} AS account, {identity} AS identity, {search_text} AS search_text
             FROM {table}
         """).format(
             moment=sql.Identifier(moment), label=sql.Literal(label),
             computer=field(names), address=field(addresses), destination=field(destinations),
             message=field(("message", "event_name", "event_type", "event_code")),
+            account=field(("Пользователь", "username", "duser", "suser", "user_name", "account", "Имя пользователя")),
             identity=(
                 sql.Identifier("id") if known_dataset and "id" in columns
                 else sql.SQL("hashtextextended(tableoid::text || ':' || ctid::text, 0)")
@@ -152,16 +153,20 @@ def event_counts(connection, sources, labels, filters, visible_rows, *, pc_histo
     """Count matches before pagination, reporting timeouts per source."""
     conditions = PC_FILTERS if pc_history else HOST_FILTERS
     query = sql.SQL("""
-        SELECT count(*), array_agg(DISTINCT address ORDER BY address) FILTER (WHERE address IS NOT NULL)
+        SELECT count(*), array_agg(DISTINCT address ORDER BY address) FILTER (WHERE address IS NOT NULL),
+               array_agg(DISTINCT account ORDER BY account) FILTER (WHERE account IS NOT NULL)
         FROM ({}) AS source {}
     """)
     fallback_filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
     visible_counts = {}
     visible_ips = {}
-    for _, label, _, address, _, _ in visible_rows:
+    visible_accounts = {}
+    for _, label, _, address, _, _, account in visible_rows:
         visible_counts[label] = visible_counts.get(label, 0) + 1
         if address:
             visible_ips.setdefault(label, set()).add(address)
+        if account:
+            visible_accounts.setdefault(label, set()).add(account)
 
     counts = []
     with connection.transaction():
@@ -169,24 +174,26 @@ def event_counts(connection, sources, labels, filters, visible_rows, *, pc_histo
         for label, source in zip(labels, sources, strict=True):
             try:
                 with connection.transaction():
-                    count, addresses = connection.execute(query.format(source, conditions), filters).fetchone()
+                    count, addresses, accounts = connection.execute(query.format(source, conditions), filters).fetchone()
                 scope = "full"
             except errors.QueryCanceled:
                 try:
                     with connection.transaction():
-                        count, addresses = connection.execute(
+                        count, addresses, accounts = connection.execute(
                             query.format(recent_source(source), conditions), fallback_filters,
                         ).fetchone()
                     scope = "recent"
                 except errors.QueryCanceled:
-                    count, addresses, scope = None, None, "unavailable"
+                    count, addresses, accounts, scope = None, None, None, "unavailable"
                 visible = visible_counts.get(label, 0)
                 if visible and (count is None or visible > count):
                     count, scope = visible, "page"
             observed_ips = set(addresses or ())
+            observed_accounts = set(accounts or ())
             if scope != "full":
                 observed_ips.update(visible_ips.get(label, ()))
-            counts.append((label, count, scope, sorted(observed_ips)))
+                observed_accounts.update(visible_accounts.get(label, ()))
+            counts.append((label, count, scope, sorted(observed_ips), sorted(observed_accounts, key=str.casefold)))
     return counts
 
 
@@ -200,7 +207,7 @@ def read_events_by_source(connection, sources, filters, grouped, page, page_size
     offset = (page - 1) * page_size
     params = {**filters, "take": offset + page_size + 1, "recent_limit": RECENT_PER_SOURCE}
     query = sql.SQL("""
-        SELECT occurred_at, dataset, computer, address, destination, message, identity
+        SELECT occurred_at, dataset, computer, address, destination, message, account, identity
         FROM ({}) AS source {}
         ORDER BY {}occurred_at DESC, identity DESC
         LIMIT %(take)s
@@ -224,14 +231,14 @@ def read_events_by_source(connection, sources, filters, grouped, page, page_size
                     skipped = True
 
     def order(row):
-        time, dataset, computer, address, _, _, identity = row
+        time, dataset, computer, address, _, _, _, identity = row
         chronology = (-time.timestamp(), dataset, -identity)
         if grouped:
             return (computer is None, computer or "", address is None, address or "", *chronology)
         return chronology
 
     rows.sort(key=order)
-    return [row[:6] for row in rows[offset:offset + page_size + 1]], limited, skipped
+    return [row[:7] for row in rows[offset:offset + page_size + 1]], limited, skipped
 
 
 def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False, host_search=False):
@@ -253,7 +260,7 @@ def read_events(connection, sources, filters, grouped, page, page_size, *, recen
     ]
     offset = (page - 1) * page_size
     rows = connection.execute(sql.SQL("""
-        SELECT occurred_at, dataset, computer, address, destination, message
+        SELECT occurred_at, dataset, computer, address, destination, message, account
         FROM ({}) AS events
         ORDER BY {}occurred_at DESC, dataset, identity DESC
         LIMIT %(limit)s OFFSET %(offset)s
