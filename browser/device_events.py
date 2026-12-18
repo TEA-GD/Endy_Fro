@@ -146,6 +146,50 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
     }).fetchall()
 
 
+def read_events_by_source(connection, sources, filters, grouped, page, page_size, *, pc_history, host_search):
+    """Keep successful full searches when another source exceeds its budget."""
+    conditions = PC_FILTERS if pc_history else HOST_FILTERS if host_search else EVENT_FILTERS
+    group_order = (
+        sql.SQL('computer COLLATE "C" NULLS LAST, address COLLATE "C" NULLS LAST, ')
+        if grouped else sql.SQL("")
+    )
+    offset = (page - 1) * page_size
+    params = {**filters, "take": offset + page_size + 1, "recent_limit": RECENT_PER_SOURCE}
+    query = sql.SQL("""
+        SELECT occurred_at, dataset, computer, address, destination, message, identity
+        FROM ({}) AS source {}
+        ORDER BY {}occurred_at DESC, identity DESC
+        LIMIT %(take)s
+    """)
+    rows = []
+    limited = False
+    skipped = False
+    with connection.transaction():
+        connection.execute("SET LOCAL statement_timeout = '1500ms'")
+        for source in sources:
+            try:
+                with connection.transaction():
+                    rows.extend(connection.execute(query.format(source, conditions, group_order), params).fetchall())
+            except errors.QueryCanceled:
+                limited = True
+                try:
+                    with connection.transaction():
+                        sample = recent_source(source)
+                        rows.extend(connection.execute(query.format(sample, conditions, group_order), params).fetchall())
+                except errors.QueryCanceled:
+                    skipped = True
+
+    def order(row):
+        time, dataset, computer, address, _, _, identity = row
+        chronology = (-time.timestamp(), dataset, -identity)
+        if grouped:
+            return (computer is None, computer or "", address is None, address or "", *chronology)
+        return chronology
+
+    rows.sort(key=order)
+    return [row[:6] for row in rows[offset:offset + page_size + 1]], limited, skipped
+
+
 def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False, host_search=False):
     if not sources:
         return [], [], [], False
@@ -154,7 +198,7 @@ def read_events(connection, sources, filters, grouped, page, page_size, *, recen
         sources = [recent_source(source) for source in sources]
         filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
 
-    group_order = sql.SQL("computer NULLS LAST, address NULLS LAST, ") if grouped else sql.SQL("")
+    group_order = sql.SQL('computer COLLATE "C" NULLS LAST, address COLLATE "C" NULLS LAST, ') if grouped else sql.SQL("")
     # A source cannot contribute rows below its own offset + limit to the
     # combined page. Use the same ordering in both places to preserve ties.
     conditions = PC_FILTERS if pc_history else HOST_FILTERS if host_search else EVENT_FILTERS

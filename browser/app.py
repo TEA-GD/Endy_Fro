@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, event_sources, find_devices, pc_addresses, read_events
+from device_events import RECENT_PER_SOURCE, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -305,6 +305,8 @@ def create_app():
                     inferred_addresses, address_lookup_limited = pc_addresses(connection, ksc_sources, filters)
                     filters["pc_addresses"] = inferred_addresses
                 recent = not (pc_history or host_search) and start is None and end is None
+                partial_sources = False
+                skipped_sources = False
                 try:
                     with connection.transaction():
                         try:
@@ -316,11 +318,13 @@ def create_app():
                         except psycopg.errors.QueryCanceled:
                             if recent:
                                 raise
-                            recent = True
-                            rows, computers, addresses, options_unavailable = read_events(
-                                connection, events, filters, grouped, page, PAGE_SIZE, recent=True, pc_history=pc_history,
-                                host_search=host_search,
+                            rows, partial_sources, skipped_sources = read_events_by_source(
+                                connection, events, filters, grouped, page, PAGE_SIZE,
+                                pc_history=pc_history, host_search=host_search,
                             )
+                            computers = sorted({row[2] for row in rows if row[2]})
+                            addresses = sorted({ip for row in rows for ip in row[3:5] if ip})
+                            options_unavailable = True
                 except psycopg.errors.QueryCanceled:
                     app.logger.warning("Unified event query timed out (SQLSTATE 57014)")
                     rows, computers, addresses = [], [], []
@@ -331,6 +335,7 @@ def create_app():
                     timeline=True, grouped=grouped, pc_history=pc_history, timeline_rows=rows[:PAGE_SIZE],
                     timeline_error=timeline_error, host_search=host_search,
                     inferred_addresses=inferred_addresses, address_lookup_limited=address_lookup_limited,
+                    partial_sources=partial_sources, skipped_sources=skipped_sources,
                     recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,
                     options_unavailable=options_unavailable, date_from=date_from, date_before=date_before,
