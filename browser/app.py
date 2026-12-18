@@ -255,8 +255,8 @@ def create_app():
                 if any(len(value) > SEARCH_MAX_LENGTH or "\x00" in value for value in (computer, address)):
                     abort(400)
                 order = request.args.get("order", "time")
-                grouped = order == "device"
-                pc_history = order == "pc"
+                pc_history = order == "pc" or request.args.get("view") == "pc"
+                grouped = order == "device" and not pc_history
                 if pc_history and not (computer and address):
                     abort(400, "Для истории компьютера укажите имя и IP-адрес из Kaspersky.")
                 events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, pc_history=pc_history)
