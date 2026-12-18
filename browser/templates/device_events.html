@@ -93,7 +93,8 @@
         <thead><tr><th>Тип события</th><th>Название события (event_name)</th><th>Первое событие</th><th>Событий</th><th>Последнее событие</th></tr></thead>
         <tbody>
           {% for event_type, event_name, first_seen, count, last_seen in ksc_rows %}
-            <tr><td>{{ event_type or "—" }}</td><td>{{ event_name or "—" }}</td><td>{{ first_seen.strftime('%Y-%m-%d %H:%M %z') }}</td><td>{{ count }}</td><td>{{ last_seen.strftime('%Y-%m-%d %H:%M %z') }}</td></tr>
+            <tr><td>{{ event_type or "—" }}</td><td><a class="button" target="_blank" rel="noopener"
+              href="{{ url_for('index', schema='public', table='ksc_events', ksc_group='1', ksc_computer=computer, ksc_type=event_type or '', ksc_name=event_name or '', start=date_from, end=date_before) }}">{{ event_name or 'Открыть события' }}</a></td><td>{{ first_seen.strftime('%Y-%m-%d %H:%M %z') }}</td><td>{{ count }}</td><td>{{ last_seen.strftime('%Y-%m-%d %H:%M %z') }}</td></tr>
           {% endfor %}
         </tbody>
       </table>

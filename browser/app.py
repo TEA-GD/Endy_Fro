@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
+from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_addresses, read_events, read_events_by_source
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -226,6 +226,18 @@ def create_app():
         term = request.args.get("q", "").strip()
         date_from = request.args.get("start", "")
         date_before = request.args.get("end", "")
+        ksc_args = {}
+        if request.args.get("ksc_group") == "1":
+            if (schema, table) != ("public", "ksc_events"):
+                abort(400)
+            ksc_args = {
+                "ksc_group": "1",
+                **{name: request.args.get(name, "") for name in ("ksc_computer", "ksc_type", "ksc_name")},
+            }
+            if not ksc_args["ksc_computer"].split(".", 1)[0] or any(
+                len(value) > 2000 or "\x00" in value for value in ksc_args.values()
+            ):
+                abort(400)
         download = request.args.get("download") == "csv"
         try:
             start = datetime.strptime(date_from, DATE_TIME_FORMAT) if date_from else None
@@ -415,6 +427,13 @@ def create_app():
                     projection = sql.SQL(", ").join(identifiers)
                     filters = []
                     params = {}
+                    if ksc_args:
+                        filters.append(ksc_group_filter(column_types))
+                        params.update({name: value for name, value in ksc_args.items() if name != "ksc_group"})
+                        if time_column:
+                            timestamp = sql.Identifier("t", time_column)
+                            filters.append(sql.SQL("{} IS NOT NULL").format(timestamp))
+                            order = sql.SQL("{} DESC, {}").format(timestamp, order)
                     if term:
                         matches = sql.SQL(" OR ").join(
                             sql.SQL("strpos(lower({}::text COLLATE \"default\"), lower(%(term)s)) > 0")
@@ -456,6 +475,7 @@ def create_app():
             has_next=len(records) > PAGE_SIZE, error=None,
             term=term, search_max_length=SEARCH_MAX_LENGTH,
             time_column=time_column, time_zone=time_zone, date_from=date_from, date_before=date_before,
+            ksc_args=ksc_args,
         )
 
     def dashboard(admin_page=False, notice=None, status=200):

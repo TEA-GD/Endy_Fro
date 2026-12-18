@@ -12,6 +12,30 @@ DATASETS = {
 }
 
 
+def text_field(columns, names):
+    options = [
+        sql.SQL("nullif(btrim({}::text), '')").format(sql.Identifier(name))
+        for name in names if name in columns
+    ]
+    return sql.SQL("coalesce({}, NULL::text)").format(sql.SQL(", ").join(options)) if options else sql.SQL("NULL::text")
+
+
+KSC_TYPE_FIELDS = ("Тип события", "event_type", "event_code")
+
+
+def ksc_group_filter(columns):
+    return sql.SQL("""
+        split_part(lower(rtrim({}, '.') COLLATE "default"), '.', 1)
+          = split_part(lower(%(ksc_computer)s COLLATE "default"), '.', 1)
+        AND {} IS NOT DISTINCT FROM nullif(%(ksc_type)s, '')
+        AND {} IS NOT DISTINCT FROM nullif(%(ksc_name)s, '')
+    """).format(
+        text_field(columns, ("endpoint_name", "host")),
+        text_field(columns, KSC_TYPE_FIELDS),
+        text_field(columns, ("event_name",)),
+    )
+
+
 def event_sources(connection, tables, visible_columns, time_columns, *, ksc_identity_only=False, include_other_tables=False, search_all_fields=False, labels=None):
     queries = []
     for schema, table, oid in tables:
@@ -32,13 +56,6 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
         if not moment:
             continue
 
-        def field(names):
-            options = [
-                sql.SQL("nullif(btrim({}::text), '')").format(sql.Identifier(name))
-                for name in names if name in columns
-            ]
-            return sql.SQL("coalesce({}, NULL::text)").format(sql.SQL(", ").join(options)) if options else sql.SQL("NULL::text")
-
         search_text = sql.SQL("NULL::text")
         if search_all_fields:
             fields = sql.SQL(", ").join(
@@ -55,13 +72,13 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
             FROM {table}
         """).format(
             moment=sql.Identifier(moment), label=sql.Literal(label),
-            computer=field(names), address=field(addresses), destination=field(destinations),
-            message=field(("message", "event_name", "event_type", "event_code")),
-            event_type=field(("Тип события", "event_type", "event_code")),
-            event_name=field(("event_name",)),
-            program=field(("process_name", "executable")) if table == "agent_events" else sql.SQL("NULL::text"),
-            port=field(("destination_port",)) if table == "agent_events" else sql.SQL("NULL::text"),
-            account=field(("Пользователь", "username", "duser", "suser", "user_name", "account", "Имя пользователя")),
+            computer=text_field(columns, names), address=text_field(columns, addresses), destination=text_field(columns, destinations),
+            message=text_field(columns, ("message", "event_name", "event_type", "event_code")),
+            event_type=text_field(columns, KSC_TYPE_FIELDS),
+            event_name=text_field(columns, ("event_name",)),
+            program=text_field(columns, ("process_name", "executable")) if table == "agent_events" else sql.SQL("NULL::text"),
+            port=text_field(columns, ("destination_port",)) if table == "agent_events" else sql.SQL("NULL::text"),
+            account=text_field(columns, ("Пользователь", "username", "duser", "suser", "user_name", "account", "Имя пользователя")),
             identity=(
                 sql.Identifier("id") if known_dataset and "id" in columns
                 else sql.SQL("hashtextextended(tableoid::text || ':' || ctid::text, 0)")
