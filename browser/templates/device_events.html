@@ -80,6 +80,12 @@
   </section>
 {% endif %}
 {% if pc_history %}
+{% set daily_labels = {'ksc_event_types': 'Kaspersky по типам', 'observed_software': 'Замеченные программы', 'program_connections': 'Сетевые подключения'} %}
+{% for schema, table, oid in tables if schema == 'endy_daily' and table in daily_labels %}
+  {% if loop.first %}<nav class="top-nav" aria-label="Готовые ежедневные сводки">{% endif %}
+  <a class="button" href="{{ url_for('index', schema=schema, table=table, summary_pc=computer) }}">{{ daily_labels[table] }} по дням</a>
+  {% if loop.last %}</nav>{% endif %}
+{% endfor %}
 <section id="ksc-events" aria-labelledby="ksc-events-title">
   <h2 id="ksc-events-title">События Kaspersky по типам</h2>
   {% if ksc_limited %}

@@ -47,15 +47,17 @@
             <p class="secondary">{{ selected[0] }}</p>
             <h1>{{ selected[1] }}</h1>
           </div>
-          <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page, q=term or none, start=date_from or none, end=date_before or none, **(ksc_args or {})) }}">Обновить</a>
+          <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page, q=term or none, start=date_from or none, end=date_before or none, summary_pc=summary_pc or none, **(ksc_args or {})) }}">Обновить</a>
         </div>
         {% if ksc_args %}
           <p><strong>{{ ksc_args.ksc_name or ksc_args.ksc_type or 'Событие Kaspersky' }}</strong> · {{ ksc_args.ksc_computer }}</p>
         {% endif %}
+        {% if summary_pc %}<p>Компьютер: <strong>{{ summary_pc }}</strong></p>{% endif %}
         {% if columns %}
           <form class="log-search" method="get" action="{{ url_for('index') }}" role="search">
             <input type="hidden" name="schema" value="{{ selected[0] }}">
             <input type="hidden" name="table" value="{{ selected[1] }}">
+            {% if summary_pc %}<input type="hidden" name="summary_pc" value="{{ summary_pc }}">{% endif %}
             {% for name, value in (ksc_args or {}).items() %}
               <input type="hidden" name="{{ name }}" value="{{ value }}">
             {% endfor %}
@@ -102,8 +104,8 @@
             </div>
             <nav class="pagination" aria-label="Страницы таблицы">
               <span>{% if records %}Строки {{ first_row }}–{{ first_row + records|length - 1 }}{% else %}Страница {{ page }}{% endif %}</span>
-              {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1, q=term or none, start=date_from or none, end=date_before or none, **(ksc_args or {})) }}">Назад</a>{% endif %}
-              {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1, q=term or none, start=date_from or none, end=date_before or none, **(ksc_args or {})) }}">Далее</a>{% endif %}
+              {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1, q=term or none, start=date_from or none, end=date_before or none, summary_pc=summary_pc or none, **(ksc_args or {})) }}">Назад</a>{% endif %}
+              {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1, q=term or none, start=date_from or none, end=date_before or none, summary_pc=summary_pc or none, **(ksc_args or {})) }}">Далее</a>{% endif %}
             </nav>
           </div>
         {% else %}

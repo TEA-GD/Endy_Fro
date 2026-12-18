@@ -238,6 +238,11 @@ def create_app():
                 len(value) > 2000 or "\x00" in value for value in ksc_args.values()
             ):
                 abort(400)
+        summary_pc = request.args.get("summary_pc", "").strip().split(".", 1)[0]
+        if summary_pc and (schema != "endy_daily" or table not in {
+            "ksc_event_types", "observed_software", "program_connections",
+        } or len(summary_pc) > SEARCH_MAX_LENGTH or "\x00" in summary_pc):
+            abort(400)
         download = request.args.get("download") == "csv"
         try:
             start = datetime.strptime(date_from, DATE_TIME_FORMAT) if date_from else None
@@ -427,6 +432,10 @@ def create_app():
                     projection = sql.SQL(", ").join(identifiers)
                     filters = []
                     params = {}
+                    if summary_pc:
+                        filters.append(sql.SQL('t.pc = lower(%(summary_pc)s COLLATE "default")'))
+                        params["summary_pc"] = summary_pc
+                        order = sql.SQL("t.day DESC, t.event_count DESC, t.tableoid, t.ctid")
                     if ksc_args:
                         filters.append(ksc_group_filter(column_types))
                         params.update({name: value for name, value in ksc_args.items() if name != "ksc_group"})
@@ -475,7 +484,7 @@ def create_app():
             has_next=len(records) > PAGE_SIZE, error=None,
             term=term, search_max_length=SEARCH_MAX_LENGTH,
             time_column=time_column, time_zone=time_zone, date_from=date_from, date_before=date_before,
-            ksc_args=ksc_args,
+            ksc_args=ksc_args, summary_pc=summary_pc,
         )
 
     def dashboard(admin_page=False, notice=None, status=200):
