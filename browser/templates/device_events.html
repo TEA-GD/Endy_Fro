@@ -82,6 +82,9 @@
 {% if pc_history %}
 <section id="program-connections" aria-labelledby="program-connections-title">
   <h2 id="program-connections-title">Сетевые подключения по программам</h2>
+  {% if connections_limited %}
+    <p role="status">Частичный подсчёт по {{ count_limit }} последним записям агента за выбранный период. Укажите более короткий период для полного подсчёта.</p>
+  {% endif %}
   {% if connection_error %}
     <p role="status">{{ connection_error }}</p>
   {% elif connection_rows %}

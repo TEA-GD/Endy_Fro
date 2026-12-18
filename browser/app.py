@@ -335,12 +335,12 @@ def create_app():
                 connections_page = request.args.get("connections_page", 1, type=int)
                 if not 1 <= connections_page <= 1_000_000:
                     abort(400)
-                connection_rows, connection_error = [], None
+                connection_rows, connection_error, connections_limited = [], None, False
                 if pc_history:
                     agent_sources = [
                         source for label, source in zip(source_labels, events, strict=True) if label == "Агент"
                     ]
-                    connection_rows, connection_error = connection_summary(
+                    connection_rows, connection_error, connections_limited = connection_summary(
                         connection, agent_sources, filters, connections_page, PAGE_SIZE,
                     )
                 counts = event_counts(
@@ -353,6 +353,7 @@ def create_app():
                     inferred_addresses=inferred_addresses, address_lookup_limited=address_lookup_limited,
                     partial_sources=partial_sources, skipped_sources=skipped_sources,
                     connection_rows=connection_rows[:PAGE_SIZE], connection_error=connection_error,
+                    connections_limited=connections_limited,
                     connections_page=connections_page, more_connections=len(connection_rows) > PAGE_SIZE,
                     recent_limit=RECENT_PER_SOURCE if recent else None,
                     computers=computers, addresses=addresses, computer=computer, address=address,

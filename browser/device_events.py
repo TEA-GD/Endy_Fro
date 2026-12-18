@@ -154,7 +154,7 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
 def connection_summary(connection, sources, filters, page, page_size):
     """Group recorded outbound destinations for the PC's Watcher Agent events."""
     if not sources:
-        return [], None
+        return [], None, False
     query = sql.SQL("""
         SELECT program, destination, port, count(*)
         FROM ({}) AS agent_events {}
@@ -164,12 +164,21 @@ def connection_summary(connection, sources, filters, page, page_size):
         LIMIT %(limit)s OFFSET %(offset)s
     """)
     params = {**filters, "limit": page_size + 1, "offset": (page - 1) * page_size}
+    source = sources[0]
     try:
         with connection.transaction():
-            rows = connection.execute(query.format(sources[0], PC_FILTERS), params).fetchall()
-        return rows, None
+            rows = connection.execute(query.format(source, PC_FILTERS), params).fetchall()
+        return rows, None, False
     except errors.QueryCanceled:
-        return [], "Не удалось подсчитать подключения вовремя. Укажите более короткий период."
+        try:
+            with connection.transaction():
+                rows = connection.execute(
+                    query.format(recent_source(source), PC_FILTERS),
+                    {**params, "recent_limit": RECENT_PER_SOURCE},
+                ).fetchall()
+            return rows, None, True
+        except errors.QueryCanceled:
+            return [], "Не удалось подсчитать подключения вовремя. Укажите более короткий период.", False
 
 
 def event_counts(connection, sources, labels, filters, visible_rows, *, pc_history):
