@@ -80,6 +80,35 @@
   </section>
 {% endif %}
 {% if pc_history %}
+<section id="observed-software" aria-labelledby="observed-software-title">
+  <h2 id="observed-software-title">Замеченные программы</h2>
+  {% if software_limited %}
+    <p role="status">Первое и последнее событие определены среди {{ count_limit }} последних записей агента за выбранный период.</p>
+  {% endif %}
+  {% if software_error %}
+    <p role="status">{{ software_error }}</p>
+  {% elif software_rows %}
+    <div class="panel scroll" tabindex="0" role="region" aria-label="Программы из журнала агента">
+      <table>
+        <thead><tr><th>Программа</th><th>Первое событие</th><th>Событий</th><th>Последнее событие</th></tr></thead>
+        <tbody>
+          {% for program, first_seen, count, last_seen in software_rows %}
+            <tr><td>{{ program }}</td><td>{{ first_seen.strftime('%Y-%m-%d %H:%M %z') }}</td><td>{{ count }}</td><td>{{ last_seen.strftime('%Y-%m-%d %H:%M %z') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>За этот период в журнале агента нет событий с именем программы.</p>
+  {% endif %}
+  {% if software_page > 1 or more_software %}
+    <nav class="pagination" aria-label="Страницы списка программ">
+      <span>Страница {{ software_page }}</span>
+      {% if software_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, software_page=software_page-1, _anchor='observed-software') }}">Назад</a>{% endif %}
+      {% if more_software %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, software_page=software_page+1, _anchor='observed-software') }}">Далее</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
 <section id="program-connections" aria-labelledby="program-connections-title">
   <h2 id="program-connections-title">Сетевые подключения по программам</h2>
   {% if connections_limited %}
@@ -104,8 +133,8 @@
   {% if connections_page > 1 or more_connections %}
     <nav class="pagination" aria-label="Страницы подключений">
       <span>Страница {{ connections_page }}</span>
-      {% if connections_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page-1, _anchor='program-connections') }}">Назад</a>{% endif %}
-      {% if more_connections %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page+1, _anchor='program-connections') }}">Далее</a>{% endif %}
+      {% if connections_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, software_page=software_page, connections_page=connections_page-1, _anchor='program-connections') }}">Назад</a>{% endif %}
+      {% if more_connections %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, software_page=software_page, connections_page=connections_page+1, _anchor='program-connections') }}">Далее</a>{% endif %}
     </nav>
   {% endif %}
 </section>

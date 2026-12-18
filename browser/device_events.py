@@ -151,18 +151,28 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
     }).fetchall()
 
 
-def connection_summary(connection, sources, filters, page, page_size):
-    """Group recorded outbound destinations for the PC's Watcher Agent events."""
+def agent_summary(connection, sources, filters, page, page_size, *, software=False):
+    """Summarize recorded programs or network destinations for the selected PC."""
     if not sources:
         return [], None, False
-    query = sql.SQL("""
-        SELECT program, destination, port, count(*)
-        FROM ({}) AS agent_events {}
-          AND dataset = 'Агент' AND program IS NOT NULL AND destination IS NOT NULL
-        GROUP BY program, destination, port
-        ORDER BY program, count(*) DESC, destination, port
-        LIMIT %(limit)s OFFSET %(offset)s
-    """)
+    if software:
+        query = sql.SQL("""
+            SELECT lower(program COLLATE "default"), min(occurred_at), count(*), max(occurred_at)
+            FROM ({}) AS agent_events {}
+              AND dataset = 'Агент' AND program IS NOT NULL
+            GROUP BY lower(program COLLATE "default")
+            ORDER BY max(occurred_at) DESC, lower(program COLLATE "default")
+            LIMIT %(limit)s OFFSET %(offset)s
+        """)
+    else:
+        query = sql.SQL("""
+            SELECT program, destination, port, count(*)
+            FROM ({}) AS agent_events {}
+              AND dataset = 'Агент' AND program IS NOT NULL AND destination IS NOT NULL
+            GROUP BY program, destination, port
+            ORDER BY program, count(*) DESC, destination, port
+            LIMIT %(limit)s OFFSET %(offset)s
+        """)
     params = {**filters, "limit": page_size + 1, "offset": (page - 1) * page_size}
     source = sources[0]
     try:
@@ -178,7 +188,7 @@ def connection_summary(connection, sources, filters, page, page_size):
                 ).fetchall()
             return rows, None, True
         except errors.QueryCanceled:
-            return [], "Не удалось подсчитать подключения вовремя. Укажите более короткий период.", False
+            return [], "Не удалось собрать сводку вовремя. Укажите более короткий период.", False
 
 
 def event_counts(connection, sources, labels, filters, visible_rows, *, pc_history):
