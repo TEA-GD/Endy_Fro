@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
+from device_events import RECENT_PER_SOURCE, event_counts, event_sources, find_devices, pc_addresses, read_events, read_events_by_source
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -289,9 +289,11 @@ def create_app():
                         page=page, has_next=len(candidates) > PAGE_SIZE, timeline_error=timeline_error,
                         recent_limit=RECENT_PER_SOURCE if recent else None,
                     )
+                source_labels = []
                 events = event_sources(
                     connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS,
                     include_other_tables=pc_history or host_search, search_all_fields=host_search,
+                    labels=source_labels,
                 )
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
@@ -330,10 +332,13 @@ def create_app():
                     rows, computers, addresses = [], [], []
                     options_unavailable = False
                     timeline_error = "Не удалось загрузить события вовремя. Укажите более короткий период."
+                counts = event_counts(
+                    connection, events, source_labels, filters, pc_history=pc_history,
+                ) if (host_search or pc_history) and not timeline_error else []
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
                     timeline=True, grouped=grouped, pc_history=pc_history, timeline_rows=rows[:PAGE_SIZE],
-                    timeline_error=timeline_error, host_search=host_search,
+                    timeline_error=timeline_error, host_search=host_search, counts=counts,
                     inferred_addresses=inferred_addresses, address_lookup_limited=address_lookup_limited,
                     partial_sources=partial_sources, skipped_sources=skipped_sources,
                     recent_limit=RECENT_PER_SOURCE if recent else None,

@@ -12,7 +12,7 @@ DATASETS = {
 }
 
 
-def event_sources(connection, tables, visible_columns, time_columns, *, ksc_identity_only=False, include_other_tables=False, search_all_fields=False):
+def event_sources(connection, tables, visible_columns, time_columns, *, ksc_identity_only=False, include_other_tables=False, search_all_fields=False, labels=None):
     queries = []
     for schema, table, oid in tables:
         standard = DATASETS.get(table) if schema == "public" else None
@@ -63,6 +63,8 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
             ),
             table=sql.Identifier(schema, table), search_text=search_text,
         ))
+        if labels is not None:
+            labels.append(label)
     return queries
 
 
@@ -144,6 +146,23 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
     """).format(sql.SQL(" UNION ALL ").join(sql.SQL("({})").format(source) for source in sources), DATE_FILTERS), {
         **filters, "limit": page_size + 1, "offset": (page - 1) * page_size,
     }).fetchall()
+
+
+def event_counts(connection, sources, labels, filters, *, pc_history):
+    """Count matches before pagination, reporting timeouts per source."""
+    conditions = PC_FILTERS if pc_history else HOST_FILTERS
+    query = sql.SQL("SELECT count(*) FROM ({}) AS source {}")
+    counts = []
+    with connection.transaction():
+        connection.execute("SET LOCAL statement_timeout = '1500ms'")
+        for label, source in zip(labels, sources, strict=True):
+            try:
+                with connection.transaction():
+                    count, = connection.execute(query.format(source, conditions), filters).fetchone()
+            except errors.QueryCanceled:
+                count = None
+            counts.append((label, count))
+    return counts
 
 
 def read_events_by_source(connection, sources, filters, grouped, page, page_size, *, pc_history, host_search):
