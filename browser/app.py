@@ -257,13 +257,11 @@ def create_app():
                 order = request.args.get("order", "time")
                 view = request.args.get("view")
                 discover = view == "pc"
-                host_search = view == "hosts"
-                if host_search and not computer.strip("."):
+                pc_history = order == "pc" and not (discover or view == "hosts")
+                host_search = not (pc_history or discover) and bool(computer or view == "hosts")
+                if (pc_history or host_search) and not computer.split(".", 1)[0]:
                     abort(400, "Введите имя компьютера или его часть.")
-                pc_history = order == "pc" and not (discover or host_search)
                 grouped = order == "device" and not pc_history
-                if pc_history and not computer.split(".", 1)[0]:
-                    abort(400, "Для истории компьютера укажите его имя.")
                 if discover:
                     identity_tables = [
                         entry for entry in tables
@@ -291,7 +289,10 @@ def create_app():
                         page=page, has_next=len(candidates) > PAGE_SIZE, timeline_error=timeline_error,
                         recent_limit=RECENT_PER_SOURCE if recent else None,
                     )
-                events = event_sources(connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS, include_other_tables=pc_history)
+                events = event_sources(
+                    connection, tables, VISIBLE_COLUMNS, TIME_COLUMNS,
+                    include_other_tables=pc_history or host_search, search_all_fields=host_search,
+                )
                 timeline_error = None
                 filters = {"computer": computer, "address": address, "start": start, "end": end}
                 inferred_addresses = []

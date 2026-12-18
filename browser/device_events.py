@@ -12,7 +12,7 @@ DATASETS = {
 }
 
 
-def event_sources(connection, tables, visible_columns, time_columns, *, ksc_identity_only=False, include_other_tables=False):
+def event_sources(connection, tables, visible_columns, time_columns, *, ksc_identity_only=False, include_other_tables=False, search_all_fields=False):
     queries = []
     for schema, table, oid in tables:
         standard = DATASETS.get(table) if schema == "public" else None
@@ -22,7 +22,7 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
         columns = dict(connection.execute(visible_columns, (oid,)))
         if standard is None:
             names = ("endpoint_name", "device_name", "hostname", "host", "computer_name")
-            if not any(name in columns for name in names):
+            if not search_all_fields and not any(name in columns for name in names):
                 continue
             standard = (f"{schema}.{table}", names, ("endpoint_ip", "source_ip"), ("destination_ip",))
         label, names, addresses, destinations = standard
@@ -39,12 +39,19 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
             ]
             return sql.SQL("coalesce({}, NULL::text)").format(sql.SQL(", ").join(options)) if options else sql.SQL("NULL::text")
 
+        search_text = sql.SQL("NULL::text")
+        if search_all_fields:
+            fields = sql.SQL(", ").join(
+                sql.SQL("{}::text").format(sql.Identifier(column)) for column in columns
+            )
+            search_text = sql.SQL("array_to_string(ARRAY[{}], chr(10))").format(fields)
+
         queries.append(sql.SQL("""
             SELECT {moment} AS occurred_at, {label}::text AS dataset,
                    lower(rtrim({computer}, '.') COLLATE "default") AS computer,
                    split_part({address}, '/', 1) AS address,
                    split_part({destination}, '/', 1) AS destination,
-                   {message} AS message, {identity} AS identity
+                   {message} AS message, {identity} AS identity, {search_text} AS search_text
             FROM {table}
         """).format(
             moment=sql.Identifier(moment), label=sql.Literal(label),
@@ -54,7 +61,7 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
                 sql.Identifier("id") if known_dataset and "id" in columns
                 else sql.SQL("hashtextextended(tableoid::text || ':' || ctid::text, 0)")
             ),
-            table=sql.Identifier(schema, table),
+            table=sql.Identifier(schema, table), search_text=search_text,
         ))
     return queries
 
@@ -72,7 +79,8 @@ EVENT_FILTERS = DATE_FILTERS + sql.SQL("""
 
 
 HOST_FILTERS = DATE_FILTERS + sql.SQL("""
-      AND strpos(computer COLLATE "default", lower(rtrim(%(computer)s, '.') COLLATE "default")) > 0
+      AND strpos(lower(search_text COLLATE "default"),
+                 split_part(lower(%(computer)s COLLATE "default"), '.', 1)) > 0
       AND (%(address)s = '' OR strpos(address, %(address)s) > 0
                            OR strpos(destination, %(address)s) > 0)
 """)
