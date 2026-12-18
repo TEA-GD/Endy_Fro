@@ -148,10 +148,15 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
     }).fetchall()
 
 
-def event_counts(connection, sources, labels, filters, *, pc_history):
+def event_counts(connection, sources, labels, filters, visible_rows, *, pc_history):
     """Count matches before pagination, reporting timeouts per source."""
     conditions = PC_FILTERS if pc_history else HOST_FILTERS
     query = sql.SQL("SELECT count(*) FROM ({}) AS source {}")
+    fallback_filters = {**filters, "recent_limit": RECENT_PER_SOURCE}
+    visible_counts = {}
+    for row in visible_rows:
+        visible_counts[row[1]] = visible_counts.get(row[1], 0) + 1
+
     counts = []
     with connection.transaction():
         connection.execute("SET LOCAL statement_timeout = '1500ms'")
@@ -159,9 +164,20 @@ def event_counts(connection, sources, labels, filters, *, pc_history):
             try:
                 with connection.transaction():
                     count, = connection.execute(query.format(source, conditions), filters).fetchone()
+                scope = "full"
             except errors.QueryCanceled:
-                count = None
-            counts.append((label, count))
+                try:
+                    with connection.transaction():
+                        count, = connection.execute(
+                            query.format(recent_source(source), conditions), fallback_filters,
+                        ).fetchone()
+                    scope = "recent"
+                except errors.QueryCanceled:
+                    count, scope = None, "unavailable"
+                visible = visible_counts.get(label, 0)
+                if visible and (count is None or visible > count):
+                    count, scope = visible, "page"
+            counts.append((label, count, scope))
     return counts
 
 

@@ -56,8 +56,13 @@
   <section aria-label="Количество совпадений по источникам">
     <h2>Найдено по источникам</h2>
     <div class="metrics">
-      {% for label, count in counts %}
-        <div><span>{{ label }}</span><strong>{{ count if count is not none else 'Не удалось подсчитать' }}</strong></div>
+      {% for label, count, scope in counts %}
+        <div>
+          <span>{{ label }}</span>
+          <strong>{{ count if count is not none else 'Не удалось подсчитать' }}</strong>
+          {% if scope == 'recent' %}<span>Среди {{ count_limit }} последних записей за выбранный период</span>{% endif %}
+          {% if scope == 'page' %}<span>На этой странице</span>{% endif %}
+        </div>
       {% endfor %}
     </div>
   </section>

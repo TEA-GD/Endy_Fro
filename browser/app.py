@@ -333,12 +333,12 @@ def create_app():
                     options_unavailable = False
                     timeline_error = "Не удалось загрузить события вовремя. Укажите более короткий период."
                 counts = event_counts(
-                    connection, events, source_labels, filters, pc_history=pc_history,
+                    connection, events, source_labels, filters, rows[:PAGE_SIZE], pc_history=pc_history,
                 ) if (host_search or pc_history) and not timeline_error else []
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
                     timeline=True, grouped=grouped, pc_history=pc_history, timeline_rows=rows[:PAGE_SIZE],
-                    timeline_error=timeline_error, host_search=host_search, counts=counts,
+                    timeline_error=timeline_error, host_search=host_search, counts=counts, count_limit=RECENT_PER_SOURCE,
                     inferred_addresses=inferred_addresses, address_lookup_limited=address_lookup_limited,
                     partial_sources=partial_sources, skipped_sources=skipped_sources,
                     recent_limit=RECENT_PER_SOURCE if recent else None,
