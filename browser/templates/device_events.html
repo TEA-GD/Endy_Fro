@@ -86,6 +86,7 @@
   <a class="button" href="{{ url_for('index', schema=schema, table=table, summary_pc=computer) }}">{{ daily_labels[table] }} по дням</a>
   {% if loop.last %}</nav>{% endif %}
 {% endfor %}
+{% if activity %}{% include "pc_activity.html" %}{% endif %}
 <section id="ksc-events" aria-labelledby="ksc-events-title">
   <h2 id="ksc-events-title">События Kaspersky по типам</h2>
   {% if ksc_limited %}

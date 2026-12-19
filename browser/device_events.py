@@ -1,5 +1,7 @@
 """Read a common event timeline from the installed Endy tables."""
 
+from datetime import timezone
+
 from psycopg import errors, sql
 
 RECENT_PER_SOURCE = 5000
@@ -168,6 +170,67 @@ def find_devices(connection, sources, filters, page, page_size, *, recent=False)
     """).format(sql.SQL(" UNION ALL ").join(sql.SQL("({})").format(source) for source in sources), DATE_FILTERS), {
         **filters, "limit": page_size + 1, "offset": (page - 1) * page_size,
     }).fetchall()
+
+
+TIMELINE_INTERVALS = 48
+
+
+def pc_activity(connection, sources, labels, filters):
+    """Bucket recorded activity. Gaps are estimates, not confirmed outages."""
+    start, end = connection.execute("""
+        SELECT coalesce(%(start)s::timestamptz, coalesce(%(end)s::timestamptz, now()) - interval '24 hours'),
+               coalesce(%(end)s::timestamptz, now())
+    """, filters).fetchone()
+    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    result = {"start": start, "end": end, "rows": [], "partial": False, "evidence": False}
+    if start >= end:
+        return result
+
+    width = (end - start) / TIMELINE_INTERVALS
+    rows = [
+        {"start": start + width * index, "end": min(end, start + width * (index + 1)),
+         "agent": 0, "network": 0, "software": 0, "ksc": 0, "auth": 0}
+        for index in range(TIMELINE_INTERVALS)
+    ]
+    rows[-1]["end"] = end
+    params = {**filters, "start": start, "end": end, "buckets": TIMELINE_INTERVALS}
+    query = sql.SQL("""
+        SELECT width_bucket(extract(epoch FROM occurred_at),
+                            extract(epoch FROM %(start)s::timestamptz),
+                            extract(epoch FROM %(end)s::timestamptz), %(buckets)s) AS bucket,
+               count(*) FILTER (WHERE dataset = 'Агент'),
+               count(*) FILTER (WHERE dataset = 'Агент' AND destination IS NOT NULL),
+               count(*) FILTER (WHERE dataset = 'Агент' AND program IS NOT NULL),
+               count(*) FILTER (WHERE dataset = 'Kaspersky'),
+               count(*) FILTER (WHERE dataset = '2FA')
+        FROM ({}) AS source {}
+        GROUP BY bucket
+    """)
+    for label, source in zip(labels, sources, strict=True):
+        if label not in {"Агент", "Kaspersky", "2FA"}:
+            continue
+        try:
+            with connection.transaction():
+                buckets = connection.execute(query.format(source, PC_FILTERS), params).fetchall()
+        except errors.QueryCanceled:
+            result["partial"] = True
+            continue
+        for index, agent, network, software, ksc, auth in buckets:
+            row = rows[index - 1]
+            for key, value in zip(("agent", "network", "software", "ksc", "auth"),
+                                  (agent, network, software, ksc, auth), strict=True):
+                row[key] += value
+
+    result["evidence"] = any(row["agent"] or row["ksc"] for row in rows)
+    for row in rows:
+        if row["agent"] or row["ksc"]:
+            row["state"] = "online"
+        elif result["partial"] or not result["evidence"]:
+            row["state"] = "unknown"
+        else:
+            row["state"] = "offline"
+    result["rows"] = rows
+    return result
 
 
 def history_summary(connection, sources, filters, page, page_size, *, kind):

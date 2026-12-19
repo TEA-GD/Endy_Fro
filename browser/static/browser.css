@@ -113,3 +113,21 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
   background: var(--surface); color: inherit; font: inherit;
 }
 .event-group td { background: #e4f3e9; color: var(--active); border-top: 1px solid var(--line); }
+
+.activity-legend { display: flex; flex-wrap: wrap; gap: .35rem 1.2rem; margin: .4rem 0; }
+.activity-key, .activity-dot { display: inline-block; width: .6rem; height: .6rem; vertical-align: middle; }
+.activity-dot { border-radius: 50%; }
+.activity-key.online, .activity-slot.online { --state-color: #2361c4; }
+.activity-key.offline, .activity-slot.offline { --state-color: #bf3636; }
+.activity-key.unknown, .activity-slot.unknown { --state-color: #68767a; }
+.activity-key { background: var(--state-color); }
+.activity-panel { overflow-x: auto; margin: .6rem 0; }
+.activity-track { display: grid; grid-template-columns: repeat(48, minmax(.62rem, 1fr)); padding: .5rem; }
+.activity-slot {
+  display: grid; justify-items: center; grid-template-rows: repeat(4, .75rem);
+  align-items: center; border-bottom: .42rem solid var(--state-color); border-right: 1px solid #fff;
+}
+.activity-dot.network { background: #087857; }
+.activity-dot.software { background: #6940a5; }
+.activity-dot.auth { background: #af5500; }
+.activity-dot.ksc { background: #a62669; }

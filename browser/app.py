@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
-from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_addresses, read_events, read_events_by_source
+from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -373,13 +373,14 @@ def create_app():
                     ksc_rows, ksc_error, ksc_limited = history_summary(
                         connection, ksc_sources, filters, ksc_page, PAGE_SIZE, kind="ksc",
                     )
+                activity = pc_activity(connection, events, source_labels, filters) if pc_history else None
                 counts = event_counts(
                     connection, events, source_labels, filters, rows[:PAGE_SIZE], pc_history=pc_history,
                 ) if (host_search or pc_history) and not timeline_error else []
                 return render_template(
                     "index.html", database=database, tables=tables, selected=None,
                     timeline=True, grouped=grouped, pc_history=pc_history, timeline_rows=rows[:PAGE_SIZE],
-                    timeline_error=timeline_error, host_search=host_search, counts=counts, count_limit=RECENT_PER_SOURCE,
+                    timeline_error=timeline_error, host_search=host_search, counts=counts, activity=activity, count_limit=RECENT_PER_SOURCE,
                     inferred_addresses=inferred_addresses, address_lookup_limited=address_lookup_limited,
                     partial_sources=partial_sources, skipped_sources=skipped_sources,
                     connection_rows=connection_rows[:PAGE_SIZE], connection_error=connection_error,
