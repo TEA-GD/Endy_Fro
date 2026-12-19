@@ -338,7 +338,7 @@ def create_app():
                             if recent:
                                 raise
                             rows, partial_sources, skipped_sources = read_events_by_source(
-                                connection, events, filters, grouped, page, PAGE_SIZE,
+                                connection, events, source_labels, filters, grouped, page, PAGE_SIZE,
                                 pc_history=pc_history, host_search=host_search,
                             )
                             computers = sorted({row[2] for row in rows if row[2]})

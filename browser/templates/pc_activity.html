@@ -14,7 +14,8 @@
       <li><span class="activity-dot ksc"></span> Kaspersky</li>
     </ul>
     <p class="secondary">Синий означает, что в интервале есть событие агента или Kaspersky. Красный обозначает отсутствие сигналов и не подтверждает выключение ПК. Точки показывают типы событий, зарегистрированные в интервале.</p>
-    {% if activity.partial %}<p role="status">Часть источников не ответила вовремя. Показаны доступные данные.</p>{% endif %}
+    {% if activity.limited %}<p role="status">Частичные данные по последним {{ count_limit }} записям за период: {{ activity.limited|join(', ') }}.</p>{% endif %}
+    {% if activity.skipped %}<p role="status">Не удалось загрузить данные для шкалы: {{ activity.skipped|join(', ') }}.</p>{% endif %}
     <div class="panel activity-panel">
       <div class="activity-track" aria-hidden="true">
         {% for row in activity.rows %}

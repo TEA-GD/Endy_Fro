@@ -182,7 +182,7 @@ def pc_activity(connection, sources, labels, filters):
                coalesce(%(end)s::timestamptz, now())
     """, filters).fetchone()
     start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
-    result = {"start": start, "end": end, "rows": [], "partial": False, "evidence": False}
+    result = {"start": start, "end": end, "rows": [], "limited": [], "skipped": [], "evidence": False}
     if start >= end:
         return result
 
@@ -213,8 +213,16 @@ def pc_activity(connection, sources, labels, filters):
             with connection.transaction():
                 buckets = connection.execute(query.format(source, PC_FILTERS), params).fetchall()
         except errors.QueryCanceled:
-            result["partial"] = True
-            continue
+            try:
+                with connection.transaction():
+                    buckets = connection.execute(
+                        query.format(recent_source(source), PC_FILTERS),
+                        {**params, "recent_limit": RECENT_PER_SOURCE},
+                    ).fetchall()
+                result["limited"].append(label)
+            except errors.QueryCanceled:
+                result["skipped"].append(label)
+                continue
         for index, agent, network, software, ksc, auth in buckets:
             row = rows[index - 1]
             for key, value in zip(("agent", "network", "software", "ksc", "auth"),
@@ -222,10 +230,13 @@ def pc_activity(connection, sources, labels, filters):
                 row[key] += value
 
     result["evidence"] = any(row["agent"] or row["ksc"] for row in rows)
+    incomplete_evidence = any(
+        source in {"Агент", "Kaspersky"} for source in result["limited"] + result["skipped"]
+    )
     for row in rows:
         if row["agent"] or row["ksc"]:
             row["state"] = "online"
-        elif result["partial"] or not result["evidence"]:
+        elif incomplete_evidence or not result["evidence"]:
             row["state"] = "unknown"
         else:
             row["state"] = "offline"
@@ -330,7 +341,7 @@ def event_counts(connection, sources, labels, filters, visible_rows, *, pc_histo
     return counts
 
 
-def read_events_by_source(connection, sources, filters, grouped, page, page_size, *, pc_history, host_search):
+def read_events_by_source(connection, sources, labels, filters, grouped, page, page_size, *, pc_history, host_search):
     """Keep successful full searches when another source exceeds its budget."""
     conditions = PC_FILTERS if pc_history else HOST_FILTERS if host_search else EVENT_FILTERS
     group_order = (
@@ -347,10 +358,10 @@ def read_events_by_source(connection, sources, filters, grouped, page, page_size
     """)
     rows = []
     limited = False
-    skipped = False
+    skipped = []
     with connection.transaction():
         connection.execute("SET LOCAL statement_timeout = '1500ms'")
-        for source in sources:
+        for label, source in zip(labels, sources, strict=True):
             try:
                 with connection.transaction():
                     rows.extend(connection.execute(query.format(source, conditions, group_order), params).fetchall())
@@ -361,7 +372,7 @@ def read_events_by_source(connection, sources, filters, grouped, page, page_size
                         sample = recent_source(source)
                         rows.extend(connection.execute(query.format(sample, conditions, group_order), params).fetchall())
                 except errors.QueryCanceled:
-                    skipped = True
+                    skipped.append(label)
 
     def order(row):
         time, dataset, computer, address, _, _, _, identity = row
