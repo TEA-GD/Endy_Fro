@@ -20,6 +20,7 @@ from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
 from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
+from process_timeline import day_bounds, process_lines
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -243,6 +244,18 @@ def create_app():
             "ksc_event_types", "observed_software", "program_connections",
         } or len(summary_pc) > SEARCH_MAX_LENGTH or "\x00" in summary_pc):
             abort(400)
+        process_host = request.args.get("process_host", "").strip()
+        process_day = None
+        if (schema, table) == ("public", "Processlifetimes"):
+            if len(process_host) > SEARCH_MAX_LENGTH or "\x00" in process_host:
+                abort(400)
+            try:
+                requested_day = request.args.get("process_day")
+                process_day = date.fromisoformat(requested_day) if requested_day else datetime.now(timezone.utc).date()
+                process_start, process_end = day_bounds(process_day)
+            except (ValueError, OverflowError):
+                abort(400, "Укажите корректную дату.")
+        process_hosts = []
         download = request.args.get("download") == "csv"
         try:
             start = datetime.strptime(date_from, DATE_TIME_FORMAT) if date_from else None
@@ -410,6 +423,17 @@ def create_app():
                 schema, table, oid = selected
                 column_types = dict(connection.execute(VISIBLE_COLUMNS, (oid,)))
                 columns = list(column_types)
+                if process_day and not download:
+                    try:
+                        with connection.transaction():
+                            process_hosts = [
+                                host for host, in connection.execute("""
+                                    SELECT DISTINCT host FROM public."Processlifetimes"
+                                    ORDER BY host
+                                """)
+                            ]
+                    except psycopg.errors.QueryCanceled:
+                        pass  # The host field also accepts manual input.
                 time_column = next((name for name in TIME_COLUMNS if column_types.get(name)), None)
                 if time_column:
                     time_zone = connection.execute("SHOW TimeZone").fetchone()[0]
@@ -433,6 +457,13 @@ def create_app():
                     projection = sql.SQL(", ").join(identifiers)
                     filters = []
                     params = {}
+                    if process_day and process_host:
+                        filters.append(sql.SQL("""
+                            t.host = %(process_host)s AND t.started_at < %(process_end)s
+                            AND coalesce(t.ended_at, t.first_missing_at, t.last_seen_at) >= %(process_start)s
+                        """))
+                        params.update(process_host=process_host, process_start=process_start, process_end=process_end)
+                        order = sql.SQL("t.started_at, t.process_id")
                     if summary_pc:
                         filters.append(sql.SQL('t.pc = lower(%(summary_pc)s COLLATE "default")'))
                         params["summary_pc"] = summary_pc
@@ -486,6 +517,9 @@ def create_app():
             term=term, search_max_length=SEARCH_MAX_LENGTH,
             time_column=time_column, time_zone=time_zone, date_from=date_from, date_before=date_before,
             ksc_args=ksc_args, summary_pc=summary_pc,
+            process_host=process_host, process_day=process_day, process_hosts=process_hosts,
+            process_rows=process_lines(records[:PAGE_SIZE], columns, process_day)
+                if process_day and process_host else [],
         )
 
     def dashboard(admin_page=False, notice=None, status=200):

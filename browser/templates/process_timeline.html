@@ -1,0 +1,47 @@
+<form class="log-search archive-filters" method="get" action="{{ url_for('index') }}">
+  <input type="hidden" name="schema" value="public">
+  <input type="hidden" name="table" value="Processlifetimes">
+  <label for="process-host">Компьютер</label>
+  <input type="search" id="process-host" name="process_host" list="process-hosts" value="{{ process_host }}" required>
+  <datalist id="process-hosts">
+    {% for host in process_hosts %}<option value="{{ host }}">{% endfor %}
+  </datalist>
+  <label for="process-day">День (UTC)</label>
+  <input type="date" id="process-day" name="process_day" value="{{ process_day }}" required>
+  <button class="button" type="submit">Показать шкалу</button>
+</form>
+{% if process_host %}
+  <section aria-labelledby="process-timeline-title">
+    <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC</h2>
+    {% if process_rows %}
+      <ul class="activity-legend">
+        <li><span class="process-slot online"></span> Процесс работал</li>
+        <li><span class="process-slot offline"></span> Процесс не работал</li>
+        <li><span class="process-slot unknown"></span> Время завершения неизвестно</li>
+      </ul>
+      <p class="secondary">Шаг шкалы — 30 минут. Точное время запуска и завершения приведено в таблице записей ниже, если оно известно.</p>
+      <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала процессов за сутки">
+        <table>
+          <thead><tr><th>Процесс</th><th>PID</th><th>
+            <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+          </th></tr></thead>
+          <tbody>
+            {% for row in process_rows %}
+              <tr><td>{{ row.process_name or row.executable or '—' }}</td><td>{{ row.process_id }}</td>
+                <td class="process-track-cell">
+                  <div class="process-track" aria-hidden="true">
+                    {% for state in row.slots %}
+                      <span class="process-slot {{ state }}" title="{{ '%02d:%02d'|format(loop.index0 // 2, (loop.index0 % 2) * 30) }} UTC"></span>
+                    {% endfor %}
+                  </div>
+                  <span class="process-evidence">Запуск: {{ row.started_at }} · {% if row.ended_at %}Завершение: {{ row.ended_at }}{% else %}Последнее наблюдение: {{ row.last_seen_at }}{% endif %}</span>
+                </td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p>За выбранный день процессы этого компьютера не найдены.</p>
+    {% endif %}
+  </section>
+{% endif %}

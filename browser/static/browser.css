@@ -133,3 +133,12 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .activity-dot.ksc { background: #a62669; }
 
 .event-subnav { margin-left: .9rem; padding-left: .4rem; border-left: 1px solid var(--line); }
+
+.process-hours { display: flex; justify-content: space-between; min-width: 22rem; }
+.process-track-cell { max-width: none; min-width: 22rem; white-space: normal; }
+.process-track { display: grid; grid-template-columns: repeat(48, 1fr); }
+.process-slot { display: inline-block; min-width: .55rem; height: .55rem; }
+.process-slot.online { background: #2361c4; }
+.process-slot.offline { background: #d9e0de; }
+.process-slot.unknown { background: repeating-linear-gradient(135deg, #d9e0de 0 3px, #8d9b98 3px 5px); }
+.process-evidence { display: block; color: var(--quiet); font-size: .75rem; margin-top: .35rem; }
