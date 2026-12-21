@@ -23,7 +23,9 @@ def process_lines(records, columns, day):
         for index in range(48):
             left = start + index * step
             right = left + step
-            if launched < right and active_until >= left:
+            overlaps = launched < right and active_until > left
+            instant = launched == active_until and left <= launched < right
+            if overlaps or instant:
                 slots.append("online")
             elif not ended and active_until < right and uncertain_until > left:
                 slots.append("unknown")
