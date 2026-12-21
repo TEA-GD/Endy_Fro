@@ -332,3 +332,28 @@ read-only access after setup:
 sudo -u postgres psql -X -d endy_logs \
   -c 'GRANT SELECT ON public."Processlifetimes" TO endy_reader;'
 ```
+
+### Catch up process lifetimes from daily agent files
+
+With the receiver in archive-only mode, configure the existing **Watcher
+Agent** parser to include both historical and current daily JSONL archives:
+
+```json
+"agent_archive": {
+  "source": "watcher-agent",
+  "path": "/var/log/endy-agent/agent-*/events-????-??-??.jsonl"
+}
+```
+
+Keep the parser worker's existing `--state` file and set the Watcher Agent
+schedule to **Every 10 min**. Historical files are imported oldest first.
+Subsequent runs skip unchanged files and resume at the last complete line if
+a file grew, including late additions to previous days. The lifetime worker
+takes only the queued process events and updates the existing process row,
+including runs that span midnight. Run **Get new** and then start the
+lifetime service manually if you want to verify the first import immediately.
+
+For process events already in PostgreSQL before the lifetime trigger was
+installed, run the documented `--backfill-hours` command for the needed
+history once. Old snapshots cannot supply exact exit times absent from the
+source data.

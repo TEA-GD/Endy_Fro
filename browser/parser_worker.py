@@ -21,6 +21,7 @@ from import_logs import import_stream, load_module
 
 
 def import_file(state, module_name, module, source, path, database):
+    """Return None when the archive has no new bytes at its saved checkpoint."""
     with open(path, "rb") as log:
         info = os.fstat(log.fileno())
         if not stat.S_ISREG(info.st_mode):
@@ -42,7 +43,7 @@ def import_file(state, module_name, module, source, path, database):
                 anchor = previous["anchor"]
 
         if offset == info.st_size:
-            return 0
+            return None
         log.seek(offset)
 
         def complete_lines():
@@ -80,14 +81,20 @@ def run_due(state, configs, database):
             continue
         module, source, patterns = configs[name]
         status = "Completed"
-        paths = sorted({file for pattern in patterns for file in glob(pattern)})
+        matched = {file for pattern in patterns for file in glob(pattern)}
+        # Agent archives span per-PC directories. Read older daily files first
+        # across all PCs while preserving the cursor for every individual file.
+        paths = sorted(matched, key=lambda file: (Path(file).name, file)) if name == "agent_archive" else sorted(matched)
+        unchanged = 0
         logging.info("Starting %s for %d archive files", name, len(paths))
         if not paths:
             status = "No matching archives"
         for path in paths:
             try:
                 result = import_file(state, name, module, source, path, database)
-                if result and status != "Failed":
+                if result is None:
+                    unchanged += 1
+                elif result and status != "Failed":
                     status = "Completed with rejected lines"
             except (OSError, ValueError, psycopg.Error) as error:
                 status = "Failed"
@@ -96,7 +103,7 @@ def run_due(state, configs, database):
             connection.execute("""
                 UPDATE schedules SET finished = ?, handled = ?, status = ? WHERE module = ?
             """, (time(), row["requested"], status, name))
-        logging.info("%s: %s", name, status)
+        logging.info("%s: %s (%d unchanged archives skipped)", name, status, unchanged)
 
 
 def main():

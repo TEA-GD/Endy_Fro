@@ -125,10 +125,11 @@ def reconcile_snapshot(connection, host, observed, details):
             return
     # Absence from a complete inventory bounds the exit time. It does not timestamp the exit.
     connection.execute("""
-        UPDATE public."Processlifetimes" SET first_missing_at = %s
+        UPDATE public."Processlifetimes" SET first_missing_at = least(first_missing_at, %s)
         WHERE host = %s AND started_at < %s AND last_seen_at < %s
-          AND ended_at IS NULL AND first_missing_at IS NULL AND NOT (process_id = ANY(%s::integer[]))
-    """, (observed, host, observed, observed, pids))
+          AND ended_at IS NULL AND (first_missing_at IS NULL OR first_missing_at > %s)
+          AND NOT (process_id = ANY(%s::integer[]))
+    """, (observed, host, observed, observed, observed, pids))
 
 
 def drain(connection):
