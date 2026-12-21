@@ -197,7 +197,7 @@ restart the receiver.
 
 ## Install the endpoint agent
 
-Use the [Listener `endy-agent` branch](https://github.com/TEA-GD/Listener/tree/endy-agent/Agent).
+Use the [Agent folder in this repository](../Agent/README.md).
 Its documentation covers building the Windows installer or Linux agent with
 .NET 10 and adding the Endy host, port, and authentication settings to `agent.json`. Keep the
 existing agent ID if you are migrating its pending spool.
