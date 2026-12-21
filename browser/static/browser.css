@@ -131,3 +131,5 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .activity-dot.software { background: #6940a5; }
 .activity-dot.auth { background: #af5500; }
 .activity-dot.ksc { background: #a62669; }
+
+.event-subnav { margin-left: .9rem; padding-left: .4rem; border-left: 1px solid var(--line); }
