@@ -1,0 +1,9 @@
+[Unit]
+Description=Update Endy process lifetimes every ten minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

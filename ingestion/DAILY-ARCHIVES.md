@@ -288,3 +288,47 @@ FROM endy_daily.observed_software
 WHERE pc = 'teddybear' AND day = DATE '2026-12-01'
 ORDER BY event_count DESC;
 ```
+
+## Process lifetime pilot
+
+The process lifetime worker consumes new rows from `public.agent_events`,
+whether they arrived from live ingestion or through the agent archive
+parser. It stores one row per host, PID and process start time in
+`public."Processlifetimes"`. Repeated process observations update that row.
+A reused PID with a different start timestamp creates a new lifetime.
+
+The current Watcher Agent provides process inventories. Their start
+timestamps come from the operating system when available. A process absent
+from a verified complete inventory receives a `first_missing_at` timestamp,
+which is an upper bound on the exit time. Incomplete inventories and silent
+agents provide no evidence of a process exit. An explicit `PROCESS_EXIT`
+event carrying `PROCESS_STARTED_UTC` and `PROCESS_ID` can set `ended_at` and
+the exact duration. Existing agents do not transmit Windows start/stop
+audit events or process owners by default, so these fields may be empty.
+The worker accepts `STARTED_BY` and `RUNNING_AS` when present in a source
+event. Process observations without a PID or start time are skipped.
+
+Install from `/opt/endy-log-browser`, first creating the tables and trigger.
+This example also queues the last 24 hours for a pilot. Omit
+`--backfill-hours 24` if you want to process only newly imported events.
+
+```sh
+sudo -u postgres env LOG_DATABASE_URL=dbname=endy_logs \
+  /opt/endy-log-browser/.venv/bin/python ingestion/process_lifetimes.py \
+  --setup --backfill-hours 24
+sudo install -m 0644 ingestion/systemd/endy-process-lifetimes.service /etc/systemd/system/
+sudo install -m 0644 ingestion/systemd/endy-process-lifetimes.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now endy-process-lifetimes.timer
+sudo systemctl start endy-process-lifetimes.service
+```
+
+The PostgreSQL account installing the trigger must own the source table or
+have the required trigger privileges. The supplied unit uses the local
+`postgres` peer login to `endy_logs`. The portal reader can be granted
+read-only access after setup:
+
+```sh
+sudo -u postgres psql -X -d endy_logs \
+  -c 'GRANT SELECT ON public."Processlifetimes" TO endy_reader;'
+```
