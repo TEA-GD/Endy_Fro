@@ -13,13 +13,14 @@
 {% if process_host %}
   <section aria-labelledby="process-timeline-title">
     <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC</h2>
+    <p class="secondary">В списке только процессы, зарегистрированные агентом. Короткие запуски между снимками могут отсутствовать. Показано процессов на странице: {{ process_rows|length }}{% if has_next %} · Есть следующая страница{% endif %}.</p>
     {% if process_rows %}
       <ul class="activity-legend">
-        <li><span class="process-slot online"></span> Процесс работал</li>
+        <li><span class="process-slot online"></span> Есть данные о работе процесса</li>
         <li><span class="process-slot offline"></span> Процесс не работал</li>
         <li><span class="process-slot unknown"></span> Время завершения неизвестно</li>
       </ul>
-      <p class="secondary">Шаг шкалы — 30 минут. Точное время запуска и завершения приведено в таблице записей ниже, если оно известно.</p>
+      <p class="secondary">Один блок — 30 минут. Синий блок означает, что процесс работал хотя бы часть этого интервала.</p>
       <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала процессов за сутки">
         <table>
           <thead><tr><th>Процесс</th><th>PID</th><th>
@@ -34,7 +35,13 @@
                       <span class="process-slot {{ state }}" title="{{ '%02d:%02d'|format(loop.index0 // 2, (loop.index0 % 2) * 30) }} UTC"></span>
                     {% endfor %}
                   </div>
-                  <span class="process-evidence">Запуск: {{ row.started_at }} · {% if row.ended_at %}Завершение: {{ row.ended_at }}{% else %}Последнее наблюдение: {{ row.last_seen_at }}{% endif %}</span>
+                  <span class="process-evidence">Запуск: {{ row.started_at }} ·
+                    {% if row.ended_at %}Завершение: {{ row.ended_at }}
+                    {% else %}Последнее наблюдение: {{ row.last_seen_at }} ·
+                      {% if row.first_missing_at %}Отсутствует в снимке от {{ row.first_missing_at }}
+                      {% else %}Завершение не зарегистрировано{% endif %}
+                    {% endif %}
+                  </span>
                 </td></tr>
             {% endfor %}
           </tbody>
