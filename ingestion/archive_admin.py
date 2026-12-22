@@ -2,7 +2,7 @@
 """Privileged, narrowly scoped archive browser, download, and deletion helper for Endy archives."""
 
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 import gzip
 import json
 import os
@@ -76,7 +76,6 @@ def fingerprint(info):
 
 
 def archive_rows(source, agent):
-    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
     with archive_directory(source, agent) as folder, os.scandir(folder) as entries:
         for entry in entries:
             day = archive_day(source, entry.name)
@@ -87,11 +86,12 @@ def archive_rows(source, agent):
             except FileNotFoundError:
                 continue
             if stat.S_ISREG(info.st_mode):
+                previous_day = older_archive(source, entry.name)
                 yield {
                     "source": source, "agent": agent, "filename": entry.name, "date": day,
                     "allocated": info.st_blocks * 512,
-                    "deletable": older_archive(source, entry.name),
-                    "downloadable": day == yesterday,
+                    "deletable": previous_day,
+                    "downloadable": previous_day,
                     "previewable": not entry.name.endswith(".zst"),
                     "key": [source, agent, entry.name, fingerprint(info)],
                 }
@@ -208,9 +208,8 @@ def preview_archive(key):
 def download_archive(key, output):
     validate_key(key)
     source, agent, filename, expected = key
-    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
-    if archive_day(source, filename) != yesterday:
-        raise ValueError("Only yesterday's UTC archives can be downloaded")
+    if not older_archive(source, filename):
+        raise ValueError("Only archives from earlier UTC days can be downloaded")
     with archive_directory(source, agent) as folder:
         descriptor = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
         with os.fdopen(descriptor, "rb") as archive:

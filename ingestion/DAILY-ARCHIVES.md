@@ -185,8 +185,10 @@ This admin feature lists daily files in the four archive locations above,
 with source and UTC date filters. It includes today's files, per-PC agent
 archives and any legacy `events.log` files. **Open** previews up to 64 KiB
 from the end of a plain archive or the beginning of a gzip archive.
-**Yesterday (UTC)** filters to the previous UTC day. **Download** streams the
-complete original archive for that day, including gzip and Zstandard files.
+**Yesterday (UTC)** filters to the previous UTC day. Clear that filter or select
+an earlier date to see older files. **Download** streams the original file for
+any past UTC date, including gzip and Zstandard files. Today’s files and
+undated legacy files remain unavailable for download.
 For large transfers, run Gunicorn with threaded workers (for example,
 `--threads 2`) so an active download can outlast the sync worker timeout.
 
