@@ -363,9 +363,8 @@ def create_app():
                     options_unavailable = False
                     timeline_error = "Не удалось загрузить события вовремя. Укажите более короткий период."
                 connections_page = request.args.get("connections_page", 1, type=int)
-                software_page = request.args.get("software_page", 1, type=int)
                 ksc_page = request.args.get("ksc_page", 1, type=int)
-                if not all(1 <= number <= 1_000_000 for number in (connections_page, software_page, ksc_page)):
+                if not all(1 <= number <= 1_000_000 for number in (connections_page, ksc_page)):
                     abort(400)
                 connection_rows, connection_error, connections_limited = [], None, False
                 software_rows, software_error, software_limited = [], None, False
@@ -378,7 +377,7 @@ def create_app():
                         connection, agent_sources, filters, connections_page, PAGE_SIZE, kind="connections",
                     )
                     software_rows, software_error, software_limited = history_summary(
-                        connection, agent_sources, filters, software_page, PAGE_SIZE, kind="software",
+                        connection, agent_sources, filters, 1, PAGE_SIZE, kind="software",
                     )
                     ksc_sources = [
                         source for label, source in zip(source_labels, events, strict=True) if label == "Kaspersky"
@@ -398,9 +397,8 @@ def create_app():
                     partial_sources=partial_sources, skipped_sources=skipped_sources,
                     connection_rows=connection_rows[:PAGE_SIZE], connection_error=connection_error,
                     connections_limited=connections_limited,
-                    software_rows=software_rows[:PAGE_SIZE], software_error=software_error,
-                    software_limited=software_limited, software_page=software_page,
-                    more_software=len(software_rows) > PAGE_SIZE,
+                    software_rows=software_rows, software_error=software_error,
+                    software_limited=software_limited,
                     ksc_rows=ksc_rows[:PAGE_SIZE], ksc_error=ksc_error, ksc_limited=ksc_limited,
                     ksc_page=ksc_page, more_ksc=len(ksc_rows) > PAGE_SIZE,
                     connections_page=connections_page, more_connections=len(connection_rows) > PAGE_SIZE,
@@ -498,10 +496,15 @@ def create_app():
                     if download:
                         filename = secure_filename(f"{schema}.{table}") or "endy-logs"
                         return csv_download(connection, query, params, columns, filename + ".csv")
-                    records = connection.execute(
-                        query + sql.SQL(" LIMIT %(limit)s OFFSET %(offset)s"),
-                        {**params, "limit": PAGE_SIZE + 1, "offset": (page - 1) * PAGE_SIZE},
-                    ).fetchall()
+                    # A PC/day is one timeline, including every PID and launch.
+                    if process_day and process_host:
+                        page = 1
+                        records = connection.execute(query, params).fetchall()
+                    else:
+                        records = connection.execute(
+                            query + sql.SQL(" LIMIT %(limit)s OFFSET %(offset)s"),
+                            {**params, "limit": PAGE_SIZE + 1, "offset": (page - 1) * PAGE_SIZE},
+                        ).fetchall()
 
         if (start or end) and not time_column:
             abort(400, "В таблице нет подходящего столбца с датой и временем.")
@@ -509,17 +512,18 @@ def create_app():
         if download:
             abort(404, "Нет столбцов для экспорта.")
 
+        full_day = bool(process_day and process_host)
+        visible_records = records if full_day else records[:PAGE_SIZE]
         return render_template(
             "index.html", database=database, tables=tables, selected=selected,
-            columns=columns, records=records[:PAGE_SIZE], page=page,
+            columns=columns, records=visible_records, page=page,
             first_row=(page - 1) * PAGE_SIZE + 1,
-            has_next=len(records) > PAGE_SIZE, error=None,
+            has_next=not full_day and len(records) > PAGE_SIZE, error=None,
             term=term, search_max_length=SEARCH_MAX_LENGTH,
             time_column=time_column, time_zone=time_zone, date_from=date_from, date_before=date_before,
             ksc_args=ksc_args, summary_pc=summary_pc,
             process_host=process_host, process_day=process_day, process_hosts=process_hosts,
-            process_rows=process_lines(records[:PAGE_SIZE], columns, process_day)
-                if process_day and process_host else [],
+            process_rows=process_lines(visible_records, columns, process_day) if full_day else [],
         )
 
     def dashboard(admin_page=False, notice=None, status=200):

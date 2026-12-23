@@ -90,7 +90,7 @@
 <section id="ksc-events" aria-labelledby="ksc-events-title">
   <h2 id="ksc-events-title">События Kaspersky по типам</h2>
   {% if ksc_limited %}
-    <p role="status">Первое и последнее событие определены среди {{ count_limit }} последних записей Kaspersky за выбранный период.</p>
+    <p role="status">Неполный список программ. Учтены только {{ count_limit }} последних записей Kaspersky за выбранный период.</p>
   {% endif %}
   {% if ksc_error %}
     <p role="status">{{ ksc_error }}</p>
@@ -112,19 +112,20 @@
   {% if ksc_page > 1 or more_ksc %}
     <nav class="pagination" aria-label="Страницы сводки Kaspersky">
       <span>Страница {{ ksc_page }}</span>
-      {% if ksc_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, software_page=software_page, ksc_page=ksc_page-1, _anchor='ksc-events') }}">Назад</a>{% endif %}
-      {% if more_ksc %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, software_page=software_page, ksc_page=ksc_page+1, _anchor='ksc-events') }}">Далее</a>{% endif %}
+      {% if ksc_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, ksc_page=ksc_page-1, _anchor='ksc-events') }}">Назад</a>{% endif %}
+      {% if more_ksc %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, ksc_page=ksc_page+1, _anchor='ksc-events') }}">Далее</a>{% endif %}
     </nav>
   {% endif %}
 </section>
 <section id="observed-software" aria-labelledby="observed-software-title">
   <h2 id="observed-software-title">Замеченные программы</h2>
   {% if software_limited %}
-    <p role="status">Первое и последнее событие определены среди {{ count_limit }} последних записей агента за выбранный период.</p>
+    <p role="status">Неполный список программ. Учтены только {{ count_limit }} последних записей агента за выбранный период.</p>
   {% endif %}
   {% if software_error %}
     <p role="status">{{ software_error }}</p>
   {% elif software_rows %}
+    <p class="secondary">Показано программ: {{ software_rows|length }}. Запуски с одинаковым именем сгруппированы.</p>
     <div class="panel scroll" tabindex="0" role="region" aria-label="Программы из журнала агента">
       <table>
         <thead><tr><th>Программа</th><th>Первое событие</th><th>Событий</th><th>Последнее событие</th></tr></thead>
@@ -137,13 +138,6 @@
     </div>
   {% else %}
     <p>За этот период в журнале агента нет событий с именем программы.</p>
-  {% endif %}
-  {% if software_page > 1 or more_software %}
-    <nav class="pagination" aria-label="Страницы списка программ">
-      <span>Страница {{ software_page }}</span>
-      {% if software_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, software_page=software_page-1, _anchor='observed-software') }}">Назад</a>{% endif %}
-      {% if more_software %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, software_page=software_page+1, _anchor='observed-software') }}">Далее</a>{% endif %}
-    </nav>
   {% endif %}
 </section>
 <section id="program-connections" aria-labelledby="program-connections-title">
@@ -170,8 +164,8 @@
   {% if connections_page > 1 or more_connections %}
     <nav class="pagination" aria-label="Страницы подключений">
       <span>Страница {{ connections_page }}</span>
-      {% if connections_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, software_page=software_page, connections_page=connections_page-1, _anchor='program-connections') }}">Назад</a>{% endif %}
-      {% if more_connections %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, software_page=software_page, connections_page=connections_page+1, _anchor='program-connections') }}">Далее</a>{% endif %}
+      {% if connections_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page-1, _anchor='program-connections') }}">Назад</a>{% endif %}
+      {% if more_connections %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page+1, _anchor='program-connections') }}">Далее</a>{% endif %}
     </nav>
   {% endif %}
 </section>

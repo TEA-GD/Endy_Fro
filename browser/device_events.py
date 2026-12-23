@@ -264,7 +264,6 @@ def history_summary(connection, sources, filters, page, page_size, *, kind):
               AND dataset = 'Агент' AND program IS NOT NULL
             GROUP BY lower(program COLLATE "default")
             ORDER BY max(occurred_at) DESC, lower(program COLLATE "default")
-            LIMIT %(limit)s OFFSET %(offset)s
         """)
     else:
         query = sql.SQL("""
