@@ -16,6 +16,7 @@
     <aside>
       <nav aria-label="Обзор событий">
         <ul>
+          <li><a href="{{ url_for('index', view='investigation') }}" {% if investigation %}aria-current="page"{% endif %}>Расследование событий</a></li
           <li>
             <a href="{{ url_for('index') }}" {% if timeline %}aria-current="page"{% endif %}>Все события</a>
             {% for schema, table, oid in tables if schema == 'public' and table == 'Processlifetimes' %}
@@ -55,6 +56,8 @@
         <h1>База данных недоступна</h1>
         <p role="alert">{{ error }}</p>
         <a class="button" href="{{ url_for('index') }}">Повторить</a>
+      {% elif investigation %}
+        {% include "investigation.html" %}
       {% elif ip_view %}
         {% include "ip_timeline.html" %}
       {% elif timeline %}

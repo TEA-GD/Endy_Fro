@@ -21,6 +21,7 @@ from werkzeug.utils import secure_filename
 
 from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
 from ip_timeline import ip_view
+from investigation import investigation
 from process_timeline import REPORT_TZ, day_bounds, event_strip, process_lines
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
@@ -285,6 +286,8 @@ def create_app():
             connection.execute("SET LOCAL TIME ZONE 'Etc/GMT-3'")
             tables = connection.execute(CATALOG).fetchall()
             database = connection.info.dbname
+            if table is None and request.args.get("view") == "investigation":
+                return investigation(connection, tables, database, VISIBLE_COLUMNS, csv_download)
             if table is None and not download:
                 computer = request.args.get("computer", "").strip()
                 address = request.args.get("ip", "").strip()

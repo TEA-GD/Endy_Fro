@@ -1,0 +1,66 @@
+<h1>Расследование событий</h1>
+<form method="get" class="log-search archive-filters">
+  <input type="hidden" name="view" value="investigation">
+  <label>День · UTC+3 <input name="day" type="date" value="{{ day }}" required></label>
+  <label>Период <select name="hour"><option value="">За сутки</option>
+    {% for h in range(24) %}<option value="{{ h }}" {% if hour == h|string %}selected{% endif %}>{{ '%02d:00 – %02d:00'|format(h, h+1) }}</option>{% endfor %}
+  </select></label>
+  <label>Источник <select name="source"><option value="">Все источники</option>
+    {% for key, label in sources.items() %}<option value="{{ key }}" {% if choice == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></label>
+  <label>Узел <input type="search" name="computer" value="{{ host }}" placeholder="Точное имя" maxlength="200"></label>
+  <label>Поиск <input type="search" name="q" value="{{ search }}" placeholder="Пользователь, IP, файл…" maxlength="200"></label>
+  <button class="button">Показать</button>
+  <a href="{{ url_for('index', view='investigation') }}">Вчера · {{ yesterday }}</a>
+</form>
+{% if missing %}<p role="alert">Нет доступа, таблицы или нужных полей: {{ missing|join(', ') }}. Эти источники исключены.</p>{% endif %}
+{% if timeout %}
+  <p role="alert">Превышено время запроса. Выберите один источник и повторите запрос.</p>
+{% elif not continued %}
+  <h2>{{ day }} · Событий {% if hour %}за час{% else %}за сутки{% endif %}: {{ totals.values()|map('first')|sum }}</h2>
+  {% if hourly and not hour %}
+    <details class="panel scroll">
+      <summary>События по часам · выберите час для просмотра</summary>
+      <table><thead><tr><th>Начало часа</th><th>Событий</th><th>Относительно пика</th></tr></thead><tbody>
+      {% for n in hourly %}
+        <tr><td><a href="{{ url_for('index', view='investigation', source=choice, day=day, computer=host, q=search, hour=loop.index0) }}">{{ '%02d:00'|format(loop.index0) }}</a></td>
+        <td>{{ n }}</td><td><meter min="0" max="{{ hourly|max or 1 }}" value="{{ n }}">{{ n }}</meter></td></tr>
+      {% endfor %}
+      </tbody></table>
+    </details>
+  {% endif %}
+  <div class="metrics">
+    {% for key, label in sources.items() if (not choice or key == choice) and label not in missing %}
+      {% set stat = totals.get(label) %}
+      <div><a href="{{ url_for('index', view='investigation', day=day, computer=host, q=search, source=key, hour=hour) }}">{{ label }}</a>
+        <strong>{{ stat[0] if stat else 0 }}</strong>
+        {% if stat %}<span>{{ stat[1].strftime('%H:%M:%S') }} – {{ stat[2].strftime('%H:%M:%S') }}</span>{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+{% if not timeout %}
+<p class="secondary">Время почты — регистрация в Endy. Фильтр узла исключает записи без имени узла. Совпадение времени не доказывает связь событий.</p>
+<nav class="pagination">
+  {% if continued %}<a class="button" href="{{ url_for('index', **links) }}">К началу списка</a>{% endif %}
+  {% if rows %}<a class="button" href="{{ url_for('index', export='csv', **links) }}">CSV · все отобранные события</a>{% endif %}
+</nav>
+<div class="panel scroll">
+<table>
+  <thead><tr><th>Время UTC+3</th><th>Источник</th><th>Узел / IP</th><th>Учётная запись / получатель</th><th>Событие</th><th>Подробности</th></tr></thead>
+  <tbody>
+  {% for ts, src, number, pc, account, kind, info, addr, dest in rows %}
+    <tr data-record="{{ src }}-{{ number }}">
+      <td>{{ ts.strftime('%H:%M:%S.%f')[:-3] }}</td>
+      <td>{{ src }}<br><small>#{{ number }}</small></td>
+      <td>{% if pc %}<a href="{{ url_for('index', view='investigation', day=day, computer=pc) }}">{{ pc }}</a>{% endif %}{% if addr %}<br>{{ addr }}{% endif %}</td>
+      <td>{{ account or '—' }}</td>
+      <td>{{ kind or '—' }}{% if dest %}<br>→ {{ dest }}{% endif %}</td>
+      <td>{% if info and info|length > 240 %}<details><summary>{{ info[:160] }}…</summary>{{ info }}</details>{% else %}{{ info or '—' }}{% endif %}</td>
+    </tr>
+  {% else %}<tr><td colspan="6">Нет записей в доступных источниках по заданным условиям.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% if next_key %}<nav class="pagination"><a class="button" href="{{ url_for('index', after=next_key, **links) }}">Следующие события →</a></nav>{% endif %}
+{% endif %}
