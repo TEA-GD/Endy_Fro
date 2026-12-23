@@ -98,7 +98,8 @@ def investigation(db, tables, database, visible_columns, csv_download):
             source_query(table, cols))
         if table == "ksc_events":
             # Match the displayed event type only. Preserve unnamed events and IOC findings.
-            params["hidden_ksc"] = ["Объект поврежден", "Запущен поиск IOC", "Завершен поиск IOC"]
+            params["hidden_ksc"] = ["Объект поврежден", "Запущен поиск IOC", "Завершен поиск IOC",
+                                    "Ошибка обновления компонента", "Серверы KSN недоступны"]
             query += sql.SQL("""
                 AND translate(coalesce(kind, ''), 'ёЁ', 'еЕ') <> ALL(%(hidden_ksc)s::text[])
             """)

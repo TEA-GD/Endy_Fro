@@ -34,7 +34,8 @@ def test_investigation():
                 db.execute('INSERT INTO "2FA" VALUES(1,%s,\'employee\',\'success\')', (start,))
                 db.execute("INSERT INTO ksc_events VALUES(1,%s,'pc1','detected')", (start,))
                 for number, kind in enumerate(("Объект поврежден", "Запущен поиск IOC",
-                                               "Завершен поиск IOC", "Завершён поиск IOC"), 2):
+                                               "Завершен поиск IOC", "Завершён поиск IOC",
+                                               "Ошибка обновления компонента", "Серверы KSN недоступны"), 2):
                     db.execute("INSERT INTO ksc_events VALUES(%s,%s,'pc1',%s)", (number, start, kind))
                 db.execute("INSERT INTO mikrotik_events VALUES(1,%s,'<script>')", (start,))
                 db.execute("""INSERT INTO endy_mail_log VALUES
@@ -61,6 +62,9 @@ def test_investigation():
                     page = get(unescape(link[1]))
             assert not link and len(set(ids)) == len(ids) == 505
             assert '23:59:59.000' in page and 'invoice.zip' in page
+            for label in ("Ошибка обновления компонента", "Серверы KSN недоступны"):
+                assert label not in get(url+"&source=ksc_events")
+                assert label not in get(url+"&export=csv")
             assert "поиск IOC" not in get(url+"&source=ksc_events")
             rows = list(csv.reader(io.StringIO(get(url+'&export=csv'))))
             assert [r[1]+'-'+r[2] for r in rows[1:]] == ids
@@ -70,8 +74,8 @@ def test_investigation():
             assert 'за сутки: 1' in get(url+'&q=invoice.zip')
             assert '&lt;script&gt;' in get(url+'&source=mikrotik_events')
             with psycopg.connect(server.get_uri()) as db:
-                assert db.execute("SELECT count(*) FROM ksc_events").fetchone() == (5,)
-                db.execute("INSERT INTO ksc_events VALUES(6,%s,'pc1','Обнаружен IOC'),(7,%s,'pc1',NULL)", (start,start))
+                assert db.execute("SELECT count(*) FROM ksc_events").fetchone() == (7,)
+                db.execute("INSERT INTO ksc_events VALUES(8,%s,'pc1','Обнаружен IOC'),(9,%s,'pc1',NULL)", (start,start))
                 db.execute('DROP TABLE endy_mail_log')
                 db.execute("ALTER TABLE ksc_events ADD COLUMN ksc_count bigint DEFAULT 105, ADD COLUMN ksc_last_at timestamptz")
                 db.execute("UPDATE ksc_events SET ksc_last_at=%s", (end-timedelta(seconds=1),))
