@@ -1,0 +1,15 @@
+{% if strip %}
+<section class="panel scroll" aria-label="События процессов за сутки">
+  <strong>События процессов · весь ПК · UTC+3</strong>
+  {% if strip.timeout %}
+    <p>Превышено время ожидания журнала агента.</p>
+  {% else %}
+    <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+    <div class="process-track event-strip">
+      {% for i in range(48) %}<span class="process-slot {{ 'observed' if i in strip.counts else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} · Событий: {{ strip.counts.get(i, 0) }}"></span>{% endfor %}
+    </div>
+    <p>Последнее событие: {{ strip.latest.strftime('%H:%M:%S') if strip.latest else 'нет' }} · Последний PROCESS_CONTEXT: {{ strip.snapshot.strftime('%H:%M:%S') if strip.snapshot else 'нет' }}</p>
+    <p class="secondary">Зелёный блок — запись в журнале агента за эти 30 минут. Пробелы не означают остановку процесса.</p>
+  {% endif %}
+</section>
+{% endif %}

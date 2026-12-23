@@ -21,7 +21,7 @@ from werkzeug.utils import secure_filename
 
 from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
 from ip_timeline import ip_view
-from process_timeline import REPORT_TZ, day_bounds, process_lines
+from process_timeline import REPORT_TZ, day_bounds, event_strip, process_lines
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -248,6 +248,7 @@ def create_app():
         } or len(summary_pc) > SEARCH_MAX_LENGTH or "\x00" in summary_pc):
             abort(400)
         process_host = request.args.get("process_host", "").strip()
+        strip = None
         process_day = None
         if (schema, table) == ("public", "Processlifetimes"):
             if len(process_host) > SEARCH_MAX_LENGTH or "\x00" in process_host:
@@ -507,6 +508,8 @@ def create_app():
                     if process_day and process_host:
                         page = 1
                         records = connection.execute(query, params).fetchall()
+                        if any(t[:2] == ("public", "agent_events") for t in tables):
+                            strip = event_strip(connection, process_host, process_day)
                     else:
                         records = connection.execute(
                             query + sql.SQL(" LIMIT %(limit)s OFFSET %(offset)s"),
@@ -530,7 +533,7 @@ def create_app():
             time_column=time_column, time_zone=time_zone, date_from=date_from, date_before=date_before,
             ksc_args=ksc_args, summary_pc=summary_pc,
             process_host=process_host, process_day=process_day, process_hosts=process_hosts,
-            process_rows=process_lines(visible_records, columns, process_day) if full_day else [],
+            strip=strip, process_rows=process_lines(visible_records, columns, process_day) if full_day else [],
         )
 
     def dashboard(admin_page=False, notice=None, status=200):

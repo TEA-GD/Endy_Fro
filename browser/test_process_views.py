@@ -65,6 +65,18 @@ def test_process_views():
             assert "Строки 1–50" in view(**table)
             programs = view(order="pc", computer="pc1", start="2026-01-02T00:00", end="2026-01-03T00:00")
             assert "Показано программ: 170." in programs
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""
+                    INSERT INTO agent_events
+                        (source,event_id,occurred_at,host,event_type,process_name,message,details)
+                    SELECT 'pc1',gen_random_uuid(),t,'pc1','PROCESS_CONTEXT','late.exe','test','{}'
+                    FROM (VALUES ('2026-01-02 11:00Z'::timestamptz),('2026-01-02 19:00Z')) v(t)
+                """)
+            groups = view(view="ip-timeline", mode="processes", computer="PC1", day="2026-01-02")
+            assert 'Последнее событие агента: 22:00:00' in groups
+            assert 'observed" title="14:00 UTC+3' in groups
+            assert 'observed" title="22:00 UTC+3' in groups
+            assert 'Последнее событие: 22:00:00' in view(**pc)
         finally:
             server.cleanup()
 

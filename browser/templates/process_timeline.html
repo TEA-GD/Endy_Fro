@@ -13,6 +13,8 @@
 {% if process_host %}
   {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
     <a class="button" href="{{ url_for('index', view='ip-timeline', computer=process_host, day=process_day) }}">IP-подключения за этот день</a>
+    <a class="button" href="{{ url_for('index', view='ip-timeline', mode='processes', computer=process_host, day=process_day) }}">События по именам процессов</a>
+    {% include "event_strip.html" %}
   {% endfor %}
   <section aria-labelledby="process-timeline-title">
     <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC+3</h2>

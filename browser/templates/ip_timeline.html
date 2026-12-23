@@ -23,6 +23,7 @@
 {% if warning %}<p role="alert">{{ warning }}</p>
 {% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
 {% elif grouped %}
+  {% include "event_strip.html" %}
   <h2>Активность процессов · {{ day }} UTC+3 · Групп: {{ ip_rows|length }}</h2>
   <p>Синим отмечены 30-минутные интервалы с активностью процесса. Нажмите имя для просмотра сетевых событий.
   {% if peer %}Показаны процессы с подключениями к {{ peer }}. <a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">Все процессы</a>{% endif %}</p>
@@ -32,7 +33,7 @@
         <th><div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></th>
       </tr></thead>
       <tbody>
-      {% for name, total, addresses, pids, first, last, slots in ip_rows %}
+      {% for name, total, addresses, pids, first, last, slots, observed, latest in ip_rows %}
         <tr>
           <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=name) }}">{{ name or 'Без имени' }}</a></td>
           <td>{{ total }}</td><td>{{ addresses }}</td><td>{{ pids }}</td>
@@ -40,6 +41,12 @@
             <div class="process-track" aria-hidden="true">
               {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}"></span>{% endfor %}
             </div>
+            {% if observed %}
+              <div class="process-track event-strip">
+                {% for i in range(48) %}<span class="process-slot {{ 'observed' if i in observed else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC+3"></span>{% endfor %}
+              </div>
+              <span class="process-evidence">Последнее событие агента: {{ latest.strftime('%H:%M:%S') }}</span>
+            {% endif %}
             <span class="process-evidence">{{ first.strftime('%H:%M:%S') }} – {{ last.strftime('%H:%M:%S') }} UTC+3</span>
           </td>
         </tr>

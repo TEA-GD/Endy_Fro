@@ -142,3 +142,6 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .process-slot.offline { background: #d9e0de; }
 .process-slot.unknown { background: repeating-linear-gradient(135deg, #d9e0de 0 3px, #8d9b98 3px 5px); }
 .process-evidence { display: block; color: var(--quiet); font-size: .75rem; margin-top: .35rem; }
+.process-slot.observed { background: #12805a; }
+.event-strip { margin-top: .25rem; gap: 1px; }
+.event-strip .process-slot { min-width: 0; }

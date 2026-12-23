@@ -5,7 +5,7 @@ from datetime import date, datetime
 import psycopg
 from psycopg import sql
 from flask import abort, render_template, request
-from process_timeline import REPORT_TZ, day_bounds
+from process_timeline import REPORT_TZ, day_bounds, event_strip
 
 
 # A disconnection is evidence of disappearance, not an active connection.
@@ -47,7 +47,7 @@ LIFETIMES = """
     SELECT process_name, process_id,
            greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00',
            least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
-               AT TIME ZONE INTERVAL '+03:00'
+               AT TIME ZONE INTERVAL '+03:00', false
     FROM public."Processlifetimes"
     WHERE lower(host) = lower(%(host)s) AND started_at < %(end)s
       AND coalesce(ended_at, last_seen_at) >= %(start)s
@@ -59,7 +59,7 @@ def process_groups(with_lifetimes):
     return """
     WITH evidence AS (
         SELECT process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
-               occurred_at AT TIME ZONE INTERVAL '+03:00'
+               occurred_at AT TIME ZONE INTERVAL '+03:00', true
         FROM public.agent_events
         WHERE lower(host) = lower(%(host)s)
           AND occurred_at >= %(start)s AND occurred_at < %(end)s
@@ -69,8 +69,10 @@ def process_groups(with_lifetimes):
     ), activity AS (
         SELECT lower(coalesce(trim(process_name), '')) AS name,
                count(DISTINCT process_id) AS pids, min(a) AS first_at, max(b) AS last_at,
-               array_agg(DISTINCT slot) AS slots
-        FROM evidence AS e(process_name, process_id, a, b)
+               array_agg(DISTINCT slot) AS slots,
+               array_agg(DISTINCT slot) FILTER (WHERE raw) AS observed,
+               max(a) FILTER (WHERE raw) AS latest
+        FROM evidence AS e(process_name, process_id, a, b, raw)
         CROSS JOIN LATERAL generate_series(
             floor(extract(epoch FROM a::time)/1800)::int,
             floor(extract(epoch FROM greatest(a, b - interval '1 microsecond')::time)/1800)::int
@@ -81,7 +83,7 @@ def process_groups(with_lifetimes):
                count(*) AS total, count(DISTINCT peer) AS addresses
         FROM (""" + DETAIL + """) AS events GROUP BY 1
     )
-    SELECT name, coalesce(total, 0), coalesce(addresses, 0), pids, first_at, last_at, slots
+    SELECT name, coalesce(total, 0), coalesce(addresses, 0), pids, first_at, last_at, slots, observed, latest
     FROM activity LEFT JOIN network USING (name)
     WHERE %(peer)s = '' OR total IS NOT NULL
     ORDER BY name
@@ -132,10 +134,12 @@ def ip_view(connection, tables, database, csv_download):
     if host and request.args.get("export") == "csv":
         return csv_download(connection, sql.SQL(export_query), params, HEADERS,
                             f"connections-{day}.csv")
+    strip = None
     rows, hosts, warning = [], [], None
     try:
         with connection.transaction():
             if host and grouped:
+                strip = event_strip(connection, host, day)
                 available = any(row[:2] == ("public", "Processlifetimes") for row in tables)
                 rows = connection.execute(process_groups(available), params).fetchall()
             elif host and summary:
@@ -156,5 +160,5 @@ def ip_view(connection, tables, database, csv_download):
                    if host else "Введите имя компьютера вручную.")
     return render_template("index.html", tables=tables, database=database, ip_view=True,
                            computer=host, day=day, peer=peer, ip_hosts=hosts, warning=warning,
-                           grouped=grouped, program_filter=process,
+                           strip=strip, grouped=grouped, program_filter=process,
                            ip_rows=rows, summary=summary, cursor=cursor, next_cursor=next_cursor)

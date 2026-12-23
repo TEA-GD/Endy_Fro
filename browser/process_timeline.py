@@ -36,3 +36,26 @@ def process_lines(records, columns, day):
                 slots.append("offline")
         lines.append({**row, "slots": slots})
     return lines
+
+
+def event_strip(connection, host, day):
+    """Independent of the lifetime parser. Never infer runtime between samples."""
+    import psycopg
+    start, end = day_bounds(day)
+    try:
+        with connection.transaction():
+            rows = connection.execute("""
+                SELECT floor(extract(epoch FROM (occurred_at - %s::timestamptz))/1800)::int,
+                       count(*), max(occurred_at),
+                       max(occurred_at) FILTER (WHERE event_type = 'PROCESS_CONTEXT')
+                FROM public.agent_events
+                WHERE lower(host) = lower(%s) AND occurred_at >= %s AND occurred_at < %s
+                  AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
+                       OR event_type IN ('PROCESS_CONTEXT','PROCESS_START','PROCESS_EXIT'))
+                GROUP BY 1 ORDER BY 1
+            """, (start, host, start, end)).fetchall()
+    except psycopg.errors.QueryCanceled:
+        return {"timeout": True}
+    return {"counts": {slot: count for slot, count, _, _ in rows},
+            "latest": rows[-1][2] if rows else None,
+            "snapshot": max((r[3] for r in rows if r[3]), default=None)}
