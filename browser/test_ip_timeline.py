@@ -1,4 +1,7 @@
 """Run from the repository root with PYTHONPATH=. and pgserver installed."""
+import csv, io, re
+from html import unescape
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 import os
 import tempfile
@@ -45,7 +48,7 @@ def test_connections():
                 return res.text
 
             assert 'pc1' in get(computer='')
-            html = get()
+            html = get(mode="summary")
             assert html.count('process-slot online') == 3
             assert 'other-host' not in html and 'other-day' not in html
             assert 'Исходящее</td><td>1</td>' in html and 'Входящее</td><td>0</td>' in html
@@ -62,7 +65,31 @@ def test_connections():
                            '198.51.100.' || n,80,'TCP_CONNECTED','sample','{}'
                     FROM generate_series(1,80) n
                 """)
-            assert get().count('class="process-track"') == 82
+            assert get(mode="summary").count('class="process-track"') == 82
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""
+                    INSERT INTO agent_events
+                        (source,event_id,host,occurred_at,protocol,destination_ip,destination_port,
+                         event_type,message,details)
+                    SELECT 'pc1',gen_random_uuid(),'pc1','2026-01-02 15:00Z',
+                           CASE WHEN n<=2050 THEN 'TCP' ELSE 'UDP' END,
+                           CASE WHEN n=2052 THEN '' ELSE '192.0.2.2' END,80,
+                           CASE WHEN n<=2050 THEN 'TCP_CONNECTED' ELSE 'UDP_SNAPSHOT' END,
+                           'sample','{}' FROM generate_series(1,2052) n
+                """)
+            ids = []
+            html = get()
+            for size in (1000, 1000, 135):
+                batch = re.findall(r'data-event="(\d+)"', html)
+                assert len(batch) == size, len(batch)
+                ids.extend(batch)
+                link = re.search('id="log-more" href="([^"]+)"', html)
+                if link:
+                    html = get(after=parse_qs(urlsplit(unescape(link[1])).query)['after'][0])
+            assert not link and len(set(ids)) == 2135 and 'UDP</td>' in html
+            res = client.get('/', query_string={**args,'export':'csv'}, auth=('reader','test'))
+            rows = list(csv.reader(io.StringIO(res.data.decode('utf-8-sig'))))
+            assert [r[-1] for r in rows[1:]] == ids
         finally:
             server.cleanup()
 

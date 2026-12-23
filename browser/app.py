@@ -214,6 +214,8 @@ def create_app():
             "default-src 'none'; style-src 'self'; img-src 'self'; "
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         )
+        if request.endpoint == "index" and request.args.get("view") == "ip-timeline":
+            response.headers["Content-Security-Policy"] += "; script-src 'self'; connect-src 'self'"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
@@ -294,7 +296,7 @@ def create_app():
                     abort(400, "Введите имя компьютера или его часть.")
                 grouped = order == "device" and not pc_history
                 if view == "ip-timeline":
-                    return ip_view(connection, tables, database, page)
+                    return ip_view(connection, tables, database, csv_download)
                 if discover:
                     identity_tables = [
                         entry for entry in tables

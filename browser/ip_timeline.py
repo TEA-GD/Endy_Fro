@@ -1,15 +1,16 @@
-"""UTC daily remote TCP observations, scoped to the selected Watcher host."""
+"""UTC daily remote TCP and UDP observations, scoped to the selected Watcher host."""
 
 from datetime import date, datetime, timezone
 
 import psycopg
+from psycopg import sql
 from flask import abort, render_template, request
 from process_timeline import day_bounds
 
 
 # A disconnection is evidence of disappearance, not an active connection.
 BASE = """
-    SELECT id, occurred_at AT TIME ZONE 'UTC' AS stamp, destination_ip AS peer,
+    SELECT id, occurred_at, protocol, occurred_at AT TIME ZONE 'UTC' AS stamp, destination_ip AS peer,
            destination_port AS port, source_ip, source_port, process_name, process_id,
            event_type, CASE details->>'CONNECTION_DIRECTION'
              WHEN 'incoming' THEN 'Входящее'
@@ -18,28 +19,35 @@ BASE = """
     FROM public.agent_events
     WHERE lower(host) = lower(%(host)s)
       AND occurred_at >= %(start)s AND occurred_at < %(end)s
-      AND protocol = 'TCP' AND destination_ip IS NOT NULL
+      AND destination_ip IS NOT NULL
       AND destination_ip NOT IN ('', '*', '::', '0.0.0.0')
-      AND event_type IN ('ACTIVE_AT_START','TCP_CONNECTED','TCP_SNAPSHOT','TCP_DISCONNECTED')
+      AND ((protocol = 'TCP' AND event_type IN
+            ('ACTIVE_AT_START','TCP_CONNECTED','TCP_SNAPSHOT','TCP_DISCONNECTED'))
+        OR (protocol = 'UDP' AND event_type IN
+            ('UDP_ENDPOINT_AT_START','UDP_ENDPOINT_OPENED','UDP_SNAPSHOT','UDP_ENDPOINT_CLOSED')))
 """
 SUMMARY = """
     SELECT peer, port, direction, min(stamp), max(stamp),
            count(*) FILTER (WHERE event_type = 'TCP_CONNECTED'),
            array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int)
     FROM (""" + BASE + """) AS observations
-    WHERE event_type <> 'TCP_DISCONNECTED'
+    WHERE protocol = 'TCP' AND event_type <> 'TCP_DISCONNECTED'
     GROUP BY peer, port, direction
     ORDER BY max(stamp) DESC, peer, port, direction
 """
+BATCH = 1000
 DETAIL = """
-    SELECT stamp, event_type, direction, source_ip, source_port, port, process_name, process_id
+    SELECT stamp, protocol, peer, port, direction, source_ip, source_port,
+           event_type, process_name, process_id, id
     FROM (""" + BASE + """) AS observations
-    WHERE peer = %(peer)s
-    ORDER BY stamp, id LIMIT 101 OFFSET %(offset)s
+    WHERE (%(peer)s = '' OR peer = %(peer)s)
 """
+ORDER = " ORDER BY occurred_at, id"
+HEADERS = ("Время UTC", "Протокол", "Удалённый IP", "Удалённый порт", "Направление",
+           "Локальный IP", "Локальный порт", "Событие", "Процесс", "PID", "ID")
 
 
-def ip_view(connection, tables, database, page):
+def ip_view(connection, tables, database, csv_download):
     if not any(row[:2] == ("public", "agent_events") for row in tables):
         abort(404)
     host = request.args.get("computer", "").strip()
@@ -52,12 +60,35 @@ def ip_view(connection, tables, database, page):
         start, end = day_bounds(day)
     except (ValueError, OverflowError):
         abort(400)
-    params = dict(host=host, start=start, end=end, peer=peer, offset=(page - 1) * 100)
+    summary = request.args.get("mode") == "summary" and not peer
+    params = dict(host=host, start=start, end=end, peer=peer)
+    query = DETAIL
+    cursor = request.args.get("after")
+    next_cursor = None
+    if cursor and not summary:
+        try:
+            stamp, event_id = cursor.split("|")
+            params["after"] = datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc)
+            params["last_id"] = int(event_id)
+            if not start <= params["after"] < end or not 0 < params["last_id"] < 2**63:
+                abort(400)
+        except ValueError:
+            abort(400)
+        query += " AND (occurred_at, id) > (%(after)s, %(last_id)s)"
+    if host and request.args.get("export") == "csv":
+        return csv_download(connection, sql.SQL(DETAIL + ORDER), params, HEADERS,
+                            f"connections-{day}.csv")
     rows, hosts, warning = [], [], None
     try:
         with connection.transaction():
-            if host:
-                rows = connection.execute(DETAIL if peer else SUMMARY, params).fetchall()
+            if host and summary:
+                rows = connection.execute(SUMMARY, params).fetchall()
+            elif host:
+                rows = connection.execute(query + ORDER + " LIMIT %(take)s",
+                                          {**params, "take": BATCH + 1}).fetchall()
+                if len(rows) > BATCH:
+                    rows.pop()
+                    next_cursor = f"{rows[-1][0].isoformat()}|{rows[-1][-1]}"
             else:
                 hosts = connection.execute("""
                     SELECT DISTINCT host FROM public.agent_events
@@ -68,4 +99,4 @@ def ip_view(connection, tables, database, page):
                    if host else "Введите имя компьютера вручную.")
     return render_template("index.html", tables=tables, database=database, ip_view=True,
                            computer=host, day=day, peer=peer, ip_hosts=hosts, warning=warning,
-                           ip_rows=rows[:100] if peer else rows, page=page, has_next=len(rows)>100)
+                           ip_rows=rows, summary=summary, cursor=cursor, next_cursor=next_cursor)
