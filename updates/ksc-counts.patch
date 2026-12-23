@@ -1,0 +1,27 @@
+diff --git a/browser/investigation.py b/browser/investigation.py
+index b486243..9a39a12 100644
+--- a/browser/investigation.py
++++ b/browser/investigation.py
+@@ -30,6 +30,10 @@ def source_query(table, columns):
+     else:
+         info = sql.SQL("concat_ws(' · ', {}, {}, {}, {})").format(
+             field("outcome"), field("severity"), field("event_code"), field("message"))
++    if table == "ksc_events" and {"ksc_count", "ksc_last_at"} <= columns.keys():
++        info = sql.SQL("""concat_ws(' · ', CASE WHEN ksc_count > 1 THEN
++            concat('Повторов всего: ', ksc_count, ' · Последнее: ',
++                   to_char(ksc_last_at, 'HH24:MI:SS'), ' UTC+3') END, {})""").format(info)
+     return sql.SQL("""
+         SELECT {} AS ts, {}::text AS src, id, {} AS pc, {} AS account,
+                {} AS kind, {} AS info, {} AS addr,
+diff --git a/browser/templates/investigation.html b/browser/templates/investigation.html
+index c992969..43204d8 100644
+--- a/browser/templates/investigation.html
++++ b/browser/templates/investigation.html
+@@ -40,6 +40,7 @@
+   </div>
+ {% endif %}
+ {% if not timeout %}
++{% if not choice or choice == "ksc_events" %}<p class="secondary">После объединения повторов Kaspersky одна строка учитывается один раз по времени первого события. Число записей и последнее время указаны в подробностях.</p>{% endif %}
+ <p class="secondary">Время почты — регистрация в Endy. Фильтр узла исключает записи без имени узла. Совпадение времени не доказывает связь событий.</p>
+ <nav class="pagination">
+   {% if continued %}<a class="button" href="{{ url_for('index', **links) }}">К началу списка</a>{% endif %}

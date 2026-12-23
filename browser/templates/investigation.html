@@ -40,6 +40,7 @@
   </div>
 {% endif %}
 {% if not timeout %}
+{% if not choice or choice == "ksc_events" %}<p class="secondary">После объединения повторов Kaspersky одна строка учитывается один раз по времени первого события. Число записей и последнее время указаны в подробностях.</p>{% endif %}
 <p class="secondary">Время почты — регистрация в Endy. Фильтр узла исключает записи без имени узла. Совпадение времени не доказывает связь событий.</p>
 <nav class="pagination">
   {% if continued %}<a class="button" href="{{ url_for('index', **links) }}">К началу списка</a>{% endif %}

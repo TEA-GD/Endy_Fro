@@ -67,6 +67,9 @@ def test_investigation():
             assert '&lt;script&gt;' in get(url+'&source=mikrotik_events')
             with psycopg.connect(server.get_uri()) as db:
                 db.execute('DROP TABLE endy_mail_log')
+                db.execute("ALTER TABLE ksc_events ADD COLUMN ksc_count bigint DEFAULT 105, ADD COLUMN ksc_last_at timestamptz")
+                db.execute("UPDATE ksc_events SET ksc_last_at=%s", (end-timedelta(seconds=1),))
+            assert "Повторов всего: 105 · Последнее: 23:59:59" in get(url+"&source=ksc_events")
             assert 'нужных полей: Почта' in get(url)
         finally:
             server.cleanup()

@@ -30,6 +30,10 @@ def source_query(table, columns):
     else:
         info = sql.SQL("concat_ws(' · ', {}, {}, {}, {})").format(
             field("outcome"), field("severity"), field("event_code"), field("message"))
+    if table == "ksc_events" and {"ksc_count", "ksc_last_at"} <= columns.keys():
+        info = sql.SQL("""concat_ws(' · ', CASE WHEN ksc_count > 1 THEN
+            concat('Повторов всего: ', ksc_count, ' · Последнее: ',
+                   to_char(ksc_last_at, 'HH24:MI:SS'), ' UTC+3') END, {})""").format(info)
     return sql.SQL("""
         SELECT {} AS ts, {}::text AS src, id, {} AS pc, {} AS account,
                {} AS kind, {} AS info, {} AS addr,
