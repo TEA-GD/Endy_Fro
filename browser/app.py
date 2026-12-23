@@ -20,6 +20,7 @@ from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 
 from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
+from ip_timeline import ip_view
 from process_timeline import day_bounds, process_lines
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
@@ -292,6 +293,8 @@ def create_app():
                 if (pc_history or host_search) and not computer.split(".", 1)[0]:
                     abort(400, "Введите имя компьютера или его часть.")
                 grouped = order == "device" and not pc_history
+                if view == "ip-timeline":
+                    return ip_view(connection, tables, database, page)
                 if discover:
                     identity_tables = [
                         entry for entry in tables

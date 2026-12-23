@@ -11,6 +11,9 @@
   <button class="button" type="submit">Показать шкалу</button>
 </form>
 {% if process_host %}
+  {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=process_host, day=process_day) }}">IP-подключения за этот день</a>
+  {% endfor %}
   <section aria-labelledby="process-timeline-title">
     <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC</h2>
     <p class="secondary">Показано процессов: {{ process_rows|length }}. Каждый запуск — отдельная строка. Короткие запуски между снимками могут отсутствовать.</p>

@@ -1,0 +1,60 @@
+<h1>IP-подключения{% if computer %} · {{ computer }}{% endif %}</h1>
+<form class="log-search archive-filters" method="get" action="{{ url_for('index') }}">
+  <input type="hidden" name="view" value="ip-timeline">
+  <label for="ip-host">Компьютер</label>
+  <input id="ip-host" type="search" list="ip-hosts" name="computer" maxlength="200" required value="{{ computer }}">
+  <datalist id="ip-hosts">{% for host in ip_hosts %}<option value="{{ host[0] }}">{% endfor %}</datalist>
+  <label for="ip-day">День (UTC)</label>
+  <input id="ip-day" name="day" type="date" value="{{ day }}" required>
+  <button class="button">Показать шкалу</button>
+</form>
+{% if warning %}<p role="alert">{{ warning }}</p>
+{% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
+{% elif peer %}
+  <h2>{{ peer }} · {{ day }} UTC</h2>
+  <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day) }}">Все IP-адреса</a>
+  <p>События TCP по всем портам этого адреса. Время указано по данным агента.</p>
+  {% set labels = {'TCP_CONNECTED':'Новое соединение','TCP_DISCONNECTED':'Больше не наблюдается','TCP_SNAPSHOT':'Снимок','ACTIVE_AT_START':'При запуске агента'} %}
+  <div class="panel scroll" tabindex="0" role="region" aria-label="События TCP">
+    <table>
+      <thead><tr><th>Время UTC</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>Удалённый порт</th><th>Процесс</th><th>PID</th></tr></thead>
+      <tbody>
+      {% for stamp, event, direction, local, local_port, port, program, pid in ip_rows %}
+        <tr><td>{{ stamp.strftime('%H:%M:%S.%f')[:-3] }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td><td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
+      {% else %}<tr><td colspan="8">Нет событий.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination">
+    {% if page > 1 %}<a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer, page=page-1) }}">Назад</a>{% endif %}
+    <span>Страница {{ page }}</span>
+    {% if has_next %}<a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer, page=page+1) }}">Далее</a>{% endif %}
+  </nav>
+{% elif ip_rows %}
+  <h2>TCP · {{ day }} UTC · Адресов: {{ ip_rows|map(attribute=0)|unique|list|length }}</h2>
+  <p>Синий блок — соединение наблюдалось в течение этих 30 минут. Серый — нет наблюдений. Направление определяет агент приблизительно.</p>
+  <p class="secondary">«Новые» учитывает только TCP_CONNECTED. Снимки и соединения при запуске агента не увеличивают счётчик. Нажмите IP-адрес для просмотра времени событий и процессов.</p>
+  <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала IP-подключений">
+    <table>
+      <thead><tr><th>Удалённый IP</th><th>Порт</th><th>Направление</th><th>Новые</th><th>
+        <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      </th></tr></thead>
+      <tbody>
+      {% for address, port, direction, first, last, count, slots in ip_rows %}
+        <tr>
+          <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address) }}">{{ address }}</a></td>
+          <td>{{ port or '—' }}</td><td>{{ direction }}</td><td>{{ count }}</td>
+          <td class="process-track-cell">
+            <div class="process-track" aria-hidden="true">
+              {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC"></span>{% endfor %}
+            </div>
+            <span class="process-evidence">Первое наблюдение: {{ first.strftime('%H:%M:%S') }} · Последнее: {{ last.strftime('%H:%M:%S') }}</span>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p>За выбранный день нет наблюдений активных TCP-соединений. Проверьте имя компьютера и дату.</p>
+{% endif %}

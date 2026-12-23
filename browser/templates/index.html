@@ -24,6 +24,12 @@
                   {% if selected and selected[2] == oid %}aria-current="page"{% endif %}>Processlifetimes</a></li>
               </ul>
             {% endfor %}
+            {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
+              <ul class="event-subnav">
+                <li><a href="{{ url_for('index', view='ip-timeline', computer=process_host or computer or none, day=process_day or day or none) }}"
+                  {% if ip_view %}aria-current="page"{% endif %}>IP-подключения</a></li>
+              </ul>
+            {% endfor %}
           </li>
         </ul>
       </nav>
@@ -49,6 +55,8 @@
         <h1>База данных недоступна</h1>
         <p role="alert">{{ error }}</p>
         <a class="button" href="{{ url_for('index') }}">Повторить</a>
+      {% elif ip_view %}
+        {% include "ip_timeline.html" %}
       {% elif timeline %}
         {% include "device_events.html" %}
       {% elif selected %}

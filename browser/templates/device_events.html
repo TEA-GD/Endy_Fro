@@ -118,6 +118,9 @@
   {% endif %}
 </section>
 <section id="observed-software" aria-labelledby="observed-software-title">
+  {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=date_from[:10] if date_from else none) }}">IP-подключения по времени</a>
+  {% endfor %}
   <h2 id="observed-software-title">Замеченные программы</h2>
   {% if software_limited %}
     <p role="status">Неполный список программ. Учтены только {{ count_limit }} последних записей агента за выбранный период.</p>
