@@ -3,8 +3,11 @@
 from datetime import datetime, time, timedelta, timezone
 
 
+REPORT_TZ = timezone(timedelta(hours=3))
+
+
 def day_bounds(day):
-    start = datetime.combine(day, time.min, timezone.utc)
+    start = datetime.combine(day, time.min, REPORT_TZ)
     return start, start + timedelta(days=1)
 
 

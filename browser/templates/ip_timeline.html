@@ -4,7 +4,7 @@
   <label for="ip-host">Компьютер</label>
   <input id="ip-host" type="search" list="ip-hosts" name="computer" maxlength="200" required value="{{ computer }}">
   <datalist id="ip-hosts">{% for host in ip_hosts %}<option value="{{ host[0] }}">{% endfor %}</datalist>
-  <label for="ip-day">День (UTC)</label>
+  <label for="ip-day">День (UTC+3)</label>
   <input id="ip-day" name="day" type="date" value="{{ day }}" required>
   <label for="ip-peer">Удалённый IP</label>
   <input id="ip-peer" name="peer" type="search" value="{{ peer }}" placeholder="Все адреса" maxlength="200">
@@ -23,7 +23,7 @@
 {% if warning %}<p role="alert">{{ warning }}</p>
 {% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
 {% elif grouped %}
-  <h2>Активность процессов · {{ day }} UTC · Групп: {{ ip_rows|length }}</h2>
+  <h2>Активность процессов · {{ day }} UTC+3 · Групп: {{ ip_rows|length }}</h2>
   <p>Синим отмечены 30-минутные интервалы с активностью процесса. Нажмите имя для просмотра сетевых событий.
   {% if peer %}Показаны процессы с подключениями к {{ peer }}. <a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">Все процессы</a>{% endif %}</p>
   <div class="panel scroll" tabindex="0">
@@ -40,7 +40,7 @@
             <div class="process-track" aria-hidden="true">
               {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}"></span>{% endfor %}
             </div>
-            <span class="process-evidence">{{ first.strftime('%H:%M:%S') }} – {{ last.strftime('%H:%M:%S') }} UTC</span>
+            <span class="process-evidence">{{ first.strftime('%H:%M:%S') }} – {{ last.strftime('%H:%M:%S') }} UTC+3</span>
           </td>
         </tr>
       {% else %}
@@ -51,12 +51,12 @@
   </div>
 {% elif not summary %}
   {% if program_filter is not none %}<h2>Процесс · {{ program_filter or 'Без имени' }}</h2>{% endif %}
-  <h2>Журнал подключений · {{ day }} UTC{% if peer %} · {{ peer }}{% endif %}</h2>
+  <h2>Журнал подключений · {{ day }} UTC+3{% if peer %} · {{ peer }}{% endif %}</h2>
   <p class="secondary">Все наблюдения по времени, включая повторы и снимки. Снимок не означает новое подключение. Для UDP показаны только известные удалённые адреса. Направление определяет агент приблизительно.</p>
   {% set labels = {'TCP_CONNECTED':'Новое соединение','TCP_DISCONNECTED':'Больше не наблюдается','TCP_SNAPSHOT':'Снимок','ACTIVE_AT_START':'При запуске агента','UDP_ENDPOINT_AT_START':'При запуске агента','UDP_ENDPOINT_OPENED':'Открытие UDP','UDP_SNAPSHOT':'Снимок UDP','UDP_ENDPOINT_CLOSED':'Закрытие UDP'} %}
   <div class="panel scroll" id="log-scroll" tabindex="0" role="region" aria-label="Журнал подключений">
     <table>
-      <thead><tr><th>Время UTC</th><th>Удалённый IP</th><th>Порт</th><th>Протокол</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>Процесс</th><th>PID</th></tr></thead>
+      <thead><tr><th>Время UTC+3</th><th>Удалённый IP</th><th>Порт</th><th>Протокол</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>Процесс</th><th>PID</th></tr></thead>
       <tbody id="log-rows">
       {% for stamp, protocol, address, port, direction, local, local_port, event, program, pid, event_id in ip_rows %}
         <tr data-event="{{ event_id }}"><td>{{ stamp.strftime('%H:%M:%S.%f')[:-3] }}</td>
@@ -75,7 +75,7 @@
     {% endif %}
   </nav>
 {% elif ip_rows %}
-  <h2>TCP · {{ day }} UTC · Адресов: {{ ip_rows|map(attribute=0)|unique|list|length }}</h2>
+  <h2>TCP · {{ day }} UTC+3 · Адресов: {{ ip_rows|map(attribute=0)|unique|list|length }}</h2>
   <p>Синий блок — соединение наблюдалось в течение этих 30 минут. Серый — нет наблюдений. Направление определяет агент приблизительно.</p>
   <p class="secondary">«Новые» учитывает только TCP_CONNECTED. Снимки и соединения при запуске агента не увеличивают счётчик. Нажмите IP-адрес для просмотра времени событий и процессов.</p>
   <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала IP-подключений">
@@ -90,7 +90,7 @@
           <td>{{ port or '—' }}</td><td>{{ direction }}</td><td>{{ count }}</td>
           <td class="process-track-cell">
             <div class="process-track" aria-hidden="true">
-              {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC"></span>{% endfor %}
+              {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC+3"></span>{% endfor %}
             </div>
             <span class="process-evidence">Первое наблюдение: {{ first.strftime('%H:%M:%S') }} · Последнее: {{ last.strftime('%H:%M:%S') }}</span>
           </td>

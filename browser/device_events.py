@@ -1,6 +1,6 @@
 """Read a common event timeline from the installed Endy tables."""
 
-from datetime import timezone
+from process_timeline import REPORT_TZ
 
 from psycopg import errors, sql
 
@@ -181,7 +181,7 @@ def pc_activity(connection, sources, labels, filters):
         SELECT coalesce(%(start)s::timestamptz, coalesce(%(end)s::timestamptz, now()) - interval '24 hours'),
                coalesce(%(end)s::timestamptz, now())
     """, filters).fetchone()
-    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    start, end = start.astimezone(REPORT_TZ), end.astimezone(REPORT_TZ)
     result = {"start": start, "end": end, "rows": [], "limited": [], "skipped": [], "evidence": False}
     if start >= end:
         return result

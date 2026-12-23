@@ -1,16 +1,16 @@
-"""UTC daily remote TCP and UDP observations, scoped to the selected Watcher host."""
+"""UTC+3 daily remote TCP and UDP observations, scoped to the selected Watcher host."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 
 import psycopg
 from psycopg import sql
 from flask import abort, render_template, request
-from process_timeline import day_bounds
+from process_timeline import REPORT_TZ, day_bounds
 
 
 # A disconnection is evidence of disappearance, not an active connection.
 BASE = """
-    SELECT id, occurred_at, protocol, occurred_at AT TIME ZONE 'UTC' AS stamp, destination_ip AS peer,
+    SELECT id, occurred_at, protocol, occurred_at AT TIME ZONE INTERVAL '+03:00' AS stamp, destination_ip AS peer,
            destination_port AS port, source_ip, source_port, process_name, process_id,
            event_type, CASE details->>'CONNECTION_DIRECTION'
              WHEN 'incoming' THEN 'Входящее'
@@ -45,9 +45,9 @@ DETAIL = """
 LIFETIMES = """
     UNION ALL
     SELECT process_name, process_id,
-           greatest(started_at, %(start)s) AT TIME ZONE 'UTC',
+           greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00',
            least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
-               AT TIME ZONE 'UTC'
+               AT TIME ZONE INTERVAL '+03:00'
     FROM public."Processlifetimes"
     WHERE lower(host) = lower(%(host)s) AND started_at < %(end)s
       AND coalesce(ended_at, last_seen_at) >= %(start)s
@@ -58,8 +58,8 @@ def process_groups(with_lifetimes):
     # Aggregate network counts separately so overlapping lifetimes never multiply events.
     return """
     WITH evidence AS (
-        SELECT process_name, process_id, occurred_at AT TIME ZONE 'UTC',
-               occurred_at AT TIME ZONE 'UTC'
+        SELECT process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
+               occurred_at AT TIME ZONE INTERVAL '+03:00'
         FROM public.agent_events
         WHERE lower(host) = lower(%(host)s)
           AND occurred_at >= %(start)s AND occurred_at < %(end)s
@@ -89,7 +89,7 @@ def process_groups(with_lifetimes):
 
 
 ORDER = " ORDER BY occurred_at, id"
-HEADERS = ("Время UTC", "Протокол", "Удалённый IP", "Удалённый порт", "Направление",
+HEADERS = ("Время UTC+3", "Протокол", "Удалённый IP", "Удалённый порт", "Направление",
            "Локальный IP", "Локальный порт", "Событие", "Процесс", "PID", "ID")
 
 
@@ -102,7 +102,7 @@ def ip_view(connection, tables, database, csv_download):
         abort(400)
     try:
         raw = request.args.get("day")
-        day = date.fromisoformat(raw) if raw else datetime.now(timezone.utc).date()
+        day = date.fromisoformat(raw) if raw else datetime.now(REPORT_TZ).date()
         start, end = day_bounds(day)
     except (ValueError, OverflowError):
         abort(400)
@@ -122,7 +122,7 @@ def ip_view(connection, tables, database, csv_download):
     if cursor and not summary:
         try:
             stamp, event_id = cursor.split("|")
-            params["after"] = datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc)
+            params["after"] = datetime.fromisoformat(stamp).replace(tzinfo=REPORT_TZ)
             params["last_id"] = int(event_id)
             if not start <= params["after"] < end or not 0 < params["last_id"] < 2**63:
                 abort(400)

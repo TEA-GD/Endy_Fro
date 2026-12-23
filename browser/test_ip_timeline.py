@@ -31,9 +31,9 @@ def test_connections():
                         ('pc1','2026-01-02 00:00Z','192.0.2.2','TCP_CONNECTED','outgoing'),
                         ('pc1','2026-01-02 01:30Z','192.0.2.2','TCP_SNAPSHOT','outgoing'),
                         ('pc1','2026-01-02 02:00Z','192.0.2.2','TCP_DISCONNECTED','outgoing'),
-                        ('pc1','2026-01-02 23:59Z','2001:db8::1','ACTIVE_AT_START','incoming'),
+                        ('pc1','2026-01-01 21:00Z','2001:db8::1','ACTIVE_AT_START','incoming'),
                         ('pc2','2026-01-02 00:00Z','other-host','TCP_CONNECTED','outgoing'),
-                        ('pc1','2026-01-03 00:00Z','other-day','TCP_CONNECTED','unknown')
+                        ('pc1','2026-01-02 21:00Z','other-day','TCP_CONNECTED','unknown')
                     ) x(h,t,ip,e,dir)
                 """)
             with patch.dict(os.environ, BROWSER_DATABASE_URL=server.get_uri(),
@@ -52,9 +52,9 @@ def test_connections():
             assert html.count('process-slot online') == 3
             assert 'other-host' not in html and 'other-day' not in html
             assert 'Исходящее</td><td>1</td>' in html and 'Входящее</td><td>0</td>' in html
-            assert 'Последнее: 01:30:00' in html
+            assert 'Последнее: 04:30:00' in html
             detail = get(peer='192.0.2.2')
-            assert '02:00:00.000' in detail and 'sample.exe' in detail
+            assert '05:00:00.000' in detail and 'sample.exe' in detail
             assert '2001:db8::1' not in detail
             with psycopg.connect(server.get_uri()) as db:
                 db.execute("""
@@ -90,6 +90,8 @@ def test_connections():
             res = client.get('/', query_string={**args,'export':'csv'}, auth=('reader','test'))
             rows = list(csv.reader(io.StringIO(res.data.decode('utf-8-sig'))))
             assert [r[-1] for r in rows[1:]] == ids
+            assert rows[0][0] == 'Время UTC+3' and '00:00:00' in rows[1][0]
+            assert 'other-day' in get(day='2026-01-03')
             with psycopg.connect(server.get_uri()) as db:
                 db.execute("""UPDATE agent_events SET process_name =
                     CASE WHEN id % 2 = 0 THEN 'App.EXE' ELSE 'app.exe' END,

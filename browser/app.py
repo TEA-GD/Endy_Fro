@@ -21,7 +21,7 @@ from werkzeug.utils import secure_filename
 
 from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
 from ip_timeline import ip_view
-from process_timeline import day_bounds, process_lines
+from process_timeline import REPORT_TZ, day_bounds, process_lines
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
 
@@ -254,7 +254,7 @@ def create_app():
                 abort(400)
             try:
                 requested_day = request.args.get("process_day")
-                process_day = date.fromisoformat(requested_day) if requested_day else datetime.now(timezone.utc).date()
+                process_day = date.fromisoformat(requested_day) if requested_day else datetime.now(REPORT_TZ).date()
                 process_start, process_end = day_bounds(process_day)
             except (ValueError, OverflowError):
                 abort(400, "Укажите корректную дату.")
@@ -280,6 +280,8 @@ def create_app():
             connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             connection.execute("SET LOCAL statement_timeout = '5s'")
             connection.execute("SET LOCAL search_path = pg_catalog")
+            # IANA Etc/GMT offsets use reversed signs. Scope this to the portal transaction.
+            connection.execute("SET LOCAL TIME ZONE 'Etc/GMT-3'")
             tables = connection.execute(CATALOG).fetchall()
             database = connection.info.dbname
             if table is None and not download:
@@ -439,7 +441,7 @@ def create_app():
                         pass  # The host field also accepts manual input.
                 time_column = next((name for name in TIME_COLUMNS if column_types.get(name)), None)
                 if time_column:
-                    time_zone = connection.execute("SHOW TimeZone").fetchone()[0]
+                    time_zone = "UTC+3"
                 elif start or end:
                     abort(400, "В таблице нет подходящего столбца с датой и временем.")
                 if (schema, table) == ("public", "ksc_events") and "endpoint_name" in columns:

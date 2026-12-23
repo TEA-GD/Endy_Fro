@@ -48,14 +48,14 @@ def test_process_views():
                 db.execute("""
                     INSERT INTO public."Processlifetimes"
                         (host, process_name, process_id, started_at, first_seen_at, last_seen_at)
-                    VALUES ('pc1','overnight.exe',999,'2026-01-01 23:00Z',
-                            '2026-01-01 23:00Z','2026-01-02 02:00Z')
+                    VALUES ('pc1','overnight.exe',999,'2026-01-01 20:00Z',
+                            '2026-01-01 20:00Z','2026-01-02 02:00Z')
                 """)
             groups = view(view="ip-timeline", mode="processes", computer="PC1", day="2026-01-02")
             assert groups.count('class="process-track"') == 171
             assert "overnight.exe" in groups and "proc-170" in groups
             assert "other-host" not in groups and "other-day" not in groups
-            assert groups.count("process-slot online") == 175
+            assert groups.count("process-slot online") == 181
             table = dict(schema="public", table="Processlifetimes")
             pc = dict(**table, process_host="pc1", process_day="2026-01-02")
             html = view(**pc, page=2)

@@ -1,7 +1,7 @@
 <section aria-labelledby="pc-activity-title">
   <h2 id="pc-activity-title">Шкала активности компьютера</h2>
   {% if activity.rows %}
-    <p class="secondary">{{ activity.start.strftime('%d.%m.%Y %H:%M') }} – {{ activity.end.strftime('%d.%m.%Y %H:%M') }} UTC</p>
+    <p class="secondary">{{ activity.start.strftime('%d.%m.%Y %H:%M') }} – {{ activity.end.strftime('%d.%m.%Y %H:%M') }} UTC+3</p>
     <ul class="activity-legend">
       <li><span class="activity-key online"></span> Есть признаки работы</li>
       <li><span class="activity-key offline"></span> Нет сигналов</li>
@@ -19,7 +19,7 @@
     <div class="panel activity-panel">
       <div class="activity-track" aria-hidden="true">
         {% for row in activity.rows %}
-          <div class="activity-slot {{ row.state }}" title="{{ row.start.strftime('%d.%m %H:%M') }} UTC · Подключения: {{ row.network }} · Программы: {{ row.software }} · 2FA: {{ row.auth }} · Kaspersky: {{ row.ksc }}">
+          <div class="activity-slot {{ row.state }}" title="{{ row.start.strftime('%d.%m %H:%M') }} UTC+3 · Подключения: {{ row.network }} · Программы: {{ row.software }} · 2FA: {{ row.auth }} · Kaspersky: {{ row.ksc }}">
             <span class="activity-dot{% if row.network %} network{% endif %}"></span>
             <span class="activity-dot{% if row.software %} software{% endif %}"></span>
             <span class="activity-dot{% if row.auth %} auth{% endif %}"></span>
@@ -30,9 +30,9 @@
     </div>
     <details>
       <summary>Таблица активности по интервалам</summary>
-      <div class="panel scroll" tabindex="0" role="region" aria-label="Активность по интервалам UTC">
+      <div class="panel scroll" tabindex="0" role="region" aria-label="Активность по интервалам UTC+3">
         <table>
-          <thead><tr><th>Интервал (UTC)</th><th>Активность</th><th>Подключения</th><th>Программы</th><th>2FA</th><th>Kaspersky</th></tr></thead>
+          <thead><tr><th>Интервал (UTC+3)</th><th>Активность</th><th>Подключения</th><th>Программы</th><th>2FA</th><th>Kaspersky</th></tr></thead>
           <tbody>
             {% for row in activity.rows %}
               <tr><td>{{ row.start.strftime('%d.%m %H:%M:%S') }} – {{ row.end.strftime('%d.%m %H:%M:%S') }}</td>

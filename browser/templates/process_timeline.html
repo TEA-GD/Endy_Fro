@@ -6,7 +6,7 @@
   <datalist id="process-hosts">
     {% for host in process_hosts %}<option value="{{ host }}">{% endfor %}
   </datalist>
-  <label for="process-day">День (UTC)</label>
+  <label for="process-day">День (UTC+3)</label>
   <input type="date" id="process-day" name="process_day" value="{{ process_day }}" required>
   <button class="button" type="submit">Показать шкалу</button>
 </form>
@@ -15,7 +15,7 @@
     <a class="button" href="{{ url_for('index', view='ip-timeline', computer=process_host, day=process_day) }}">IP-подключения за этот день</a>
   {% endfor %}
   <section aria-labelledby="process-timeline-title">
-    <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC</h2>
+    <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC+3</h2>
     <p class="secondary">Показано процессов: {{ process_rows|length }}. Каждый запуск — отдельная строка. Короткие запуски между снимками могут отсутствовать.</p>
     {% if term %}
       <a class="button" href="{{ url_for('index', schema='public', table='Processlifetimes', process_host=process_host, process_day=process_day) }}">Показать все процессы за день</a>
@@ -38,7 +38,7 @@
                 <td class="process-track-cell">
                   <div class="process-track" aria-hidden="true">
                     {% for state in row.slots %}
-                      <span class="process-slot {{ state }}" title="{{ '%02d:%02d'|format(loop.index0 // 2, (loop.index0 % 2) * 30) }} UTC"></span>
+                      <span class="process-slot {{ state }}" title="{{ '%02d:%02d'|format(loop.index0 // 2, (loop.index0 % 2) * 30) }} UTC+3"></span>
                     {% endfor %}
                   </div>
                   <span class="process-evidence">Запуск: {{ row.started_at }} ·
