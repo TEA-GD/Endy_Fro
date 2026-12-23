@@ -14,20 +14,21 @@
 {% if computer %}
   <nav class="top-nav">
     <a class="button" {% if not grouped and program_filter is none %}target="_blank" rel="noopener"{% endif %}
-       href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, mode='processes') }}">По процессам</a>
+       href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">По процессам</a>
     <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day) }}">Все подключения</a>
     <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='summary') }}">Шкала TCP</a>
-    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=program_filter, export='csv') }}">Скачать CSV за день{% if peer %} · {{ peer }}{% endif %}</a>
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=program_filter, export='csv') }}">{% if grouped %}Сетевые события · {% endif %}Скачать CSV за день{% if peer %} · {{ peer }}{% endif %}</a>
   </nav>
 {% endif %}
 {% if warning %}<p role="alert">{{ warning }}</p>
 {% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
 {% elif grouped %}
-  <h2>Подключения по процессам · {{ day }} UTC · Групп: {{ ip_rows|length }}</h2>
-  <p>Выберите процесс для просмотра всех событий по времени. Синим отмечены интервалы по 30 минут с записями, включая снимки и отключения.</p>
+  <h2>Активность процессов · {{ day }} UTC · Групп: {{ ip_rows|length }}</h2>
+  <p>Синим отмечены 30-минутные интервалы с активностью процесса. Нажмите имя для просмотра сетевых событий.
+  {% if peer %}Показаны процессы с подключениями к {{ peer }}. <a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">Все процессы</a>{% endif %}</p>
   <div class="panel scroll" tabindex="0">
     <table>
-      <thead><tr><th>Процесс</th><th>Событий</th><th>Уникальных IP</th><th>Разных PID</th>
+      <thead><tr><th>Процесс</th><th>Сетевых событий</th><th>Уникальных IP</th><th>Разных PID</th>
         <th><div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></th>
       </tr></thead>
       <tbody>

@@ -44,10 +44,22 @@ def test_process_views():
                 assert response.status_code == 200, response.status_code
                 return response.text
 
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""
+                    INSERT INTO public."Processlifetimes"
+                        (host, process_name, process_id, started_at, first_seen_at, last_seen_at)
+                    VALUES ('pc1','overnight.exe',999,'2026-01-01 23:00Z',
+                            '2026-01-01 23:00Z','2026-01-02 02:00Z')
+                """)
+            groups = view(view="ip-timeline", mode="processes", computer="PC1", day="2026-01-02")
+            assert groups.count('class="process-track"') == 171
+            assert "overnight.exe" in groups and "proc-170" in groups
+            assert "other-host" not in groups and "other-day" not in groups
+            assert groups.count("process-slot online") == 175
             table = dict(schema="public", table="Processlifetimes")
             pc = dict(**table, process_host="pc1", process_day="2026-01-02")
             html = view(**pc, page=2)
-            assert html.count('class="process-track"') == 171
+            assert html.count('class="process-track"') == 172
             assert "proc-170" in html and "other-host" not in html and "other-day" not in html
             assert view(**pc, q="proc-170").count('class="process-track"') == 1
             assert "Строки 1–50" in view(**table)

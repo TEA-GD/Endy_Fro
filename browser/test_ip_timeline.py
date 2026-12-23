@@ -94,8 +94,15 @@ def test_connections():
                 db.execute("""UPDATE agent_events SET process_name =
                     CASE WHEN id % 2 = 0 THEN 'App.EXE' ELSE 'app.exe' END,
                     process_id = id % 2 + 1 WHERE occurred_at = '2026-01-02 15:00Z'""")
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""INSERT INTO agent_events
+                    (source,event_id,host,occurred_at,event_type,process_name,message,details)
+                    VALUES ('pc1',gen_random_uuid(),'pc1','2026-01-02 09:00Z',
+                            'PROCESS_START','local.exe','sample','{}')""")
             groups = get(mode='processes')
-            assert groups.count('class="process-track"') == 3
+            assert groups.count('class="process-track"') == 4
+            assert "local.exe" in groups
+            assert "local.exe" not in get(mode="processes", peer="192.0.2.2")
             assert '<td>2051</td><td>1</td><td>2</td>' in groups
             assert 'program=app.exe' in groups and 'program=' in groups
             assert get(program='').count('data-event=') == 80

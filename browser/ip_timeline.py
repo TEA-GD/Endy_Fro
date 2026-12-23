@@ -42,14 +42,52 @@ DETAIL = """
     FROM (""" + BASE + """) AS observations
     WHERE (%(peer)s = '' OR peer = %(peer)s)
 """
-PROCESS_GROUPS = """
-    SELECT lower(coalesce(trim(process_name), '')) AS name,
-           count(*), count(DISTINCT peer), count(DISTINCT process_id),
-           min(stamp), max(stamp),
-           array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int)
-    FROM (""" + DETAIL + """) AS events
-    GROUP BY 1 ORDER BY count(*) DESC, name
+LIFETIMES = """
+    UNION ALL
+    SELECT process_name, process_id,
+           greatest(started_at, %(start)s) AT TIME ZONE 'UTC',
+           least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
+               AT TIME ZONE 'UTC'
+    FROM public."Processlifetimes"
+    WHERE lower(host) = lower(%(host)s) AND started_at < %(end)s
+      AND coalesce(ended_at, last_seen_at) >= %(start)s
 """
+
+
+def process_groups(with_lifetimes):
+    # Aggregate network counts separately so overlapping lifetimes never multiply events.
+    return """
+    WITH evidence AS (
+        SELECT process_name, process_id, occurred_at AT TIME ZONE 'UTC',
+               occurred_at AT TIME ZONE 'UTC'
+        FROM public.agent_events
+        WHERE lower(host) = lower(%(host)s)
+          AND occurred_at >= %(start)s AND occurred_at < %(end)s
+          AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
+               OR destination_ip NOT IN ('', '*', '::', '0.0.0.0'))
+    """ + (LIFETIMES if with_lifetimes else "") + """
+    ), activity AS (
+        SELECT lower(coalesce(trim(process_name), '')) AS name,
+               count(DISTINCT process_id) AS pids, min(a) AS first_at, max(b) AS last_at,
+               array_agg(DISTINCT slot) AS slots
+        FROM evidence AS e(process_name, process_id, a, b)
+        CROSS JOIN LATERAL generate_series(
+            floor(extract(epoch FROM a::time)/1800)::int,
+            floor(extract(epoch FROM greatest(a, b - interval '1 microsecond')::time)/1800)::int
+        ) AS slot
+        GROUP BY 1
+    ), network AS (
+        SELECT lower(coalesce(trim(process_name), '')) AS name,
+               count(*) AS total, count(DISTINCT peer) AS addresses
+        FROM (""" + DETAIL + """) AS events GROUP BY 1
+    )
+    SELECT name, coalesce(total, 0), coalesce(addresses, 0), pids, first_at, last_at, slots
+    FROM activity LEFT JOIN network USING (name)
+    WHERE %(peer)s = '' OR total IS NOT NULL
+    ORDER BY name
+    """
+
+
 ORDER = " ORDER BY occurred_at, id"
 HEADERS = ("Время UTC", "Протокол", "Удалённый IP", "Удалённый порт", "Направление",
            "Локальный IP", "Локальный порт", "Событие", "Процесс", "PID", "ID")
@@ -98,7 +136,8 @@ def ip_view(connection, tables, database, csv_download):
     try:
         with connection.transaction():
             if host and grouped:
-                rows = connection.execute(PROCESS_GROUPS, params).fetchall()
+                available = any(row[:2] == ("public", "Processlifetimes") for row in tables)
+                rows = connection.execute(process_groups(available), params).fetchall()
             elif host and summary:
                 rows = connection.execute(SUMMARY, params).fetchall()
             elif host:
