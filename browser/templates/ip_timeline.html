@@ -8,18 +8,48 @@
   <input id="ip-day" name="day" type="date" value="{{ day }}" required>
   <label for="ip-peer">Удалённый IP</label>
   <input id="ip-peer" name="peer" type="search" value="{{ peer }}" placeholder="Все адреса" maxlength="200">
-  <button class="button">Полный журнал</button>
+  {% if grouped %}<input type="hidden" name="mode" value="processes">{% endif %}
+  <button class="button">{{ 'По процессам' if grouped else 'Полный журнал' }}</button>
 </form>
 {% if computer %}
   <nav class="top-nav">
+    <a class="button" {% if not grouped and program_filter is none %}target="_blank" rel="noopener"{% endif %}
+       href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, mode='processes') }}">По процессам</a>
     <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day) }}">Все подключения</a>
     <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='summary') }}">Шкала TCP</a>
-    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, export='csv') }}">Скачать CSV за день{% if peer %} · {{ peer }}{% endif %}</a>
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=program_filter, export='csv') }}">Скачать CSV за день{% if peer %} · {{ peer }}{% endif %}</a>
   </nav>
 {% endif %}
 {% if warning %}<p role="alert">{{ warning }}</p>
 {% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
+{% elif grouped %}
+  <h2>Подключения по процессам · {{ day }} UTC · Групп: {{ ip_rows|length }}</h2>
+  <p>Выберите процесс для просмотра всех событий по времени. Синим отмечены интервалы по 30 минут с записями, включая снимки и отключения.</p>
+  <div class="panel scroll" tabindex="0">
+    <table>
+      <thead><tr><th>Процесс</th><th>Событий</th><th>Уникальных IP</th><th>Разных PID</th>
+        <th><div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></th>
+      </tr></thead>
+      <tbody>
+      {% for name, total, addresses, pids, first, last, slots in ip_rows %}
+        <tr>
+          <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=name) }}">{{ name or 'Без имени' }}</a></td>
+          <td>{{ total }}</td><td>{{ addresses }}</td><td>{{ pids }}</td>
+          <td class="process-track-cell">
+            <div class="process-track" aria-hidden="true">
+              {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}"></span>{% endfor %}
+            </div>
+            <span class="process-evidence">{{ first.strftime('%H:%M:%S') }} – {{ last.strftime('%H:%M:%S') }} UTC</span>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5">Нет записей за выбранный день.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 {% elif not summary %}
+  {% if program_filter is not none %}<h2>Процесс · {{ program_filter or 'Без имени' }}</h2>{% endif %}
   <h2>Журнал подключений · {{ day }} UTC{% if peer %} · {{ peer }}{% endif %}</h2>
   <p class="secondary">Все наблюдения по времени, включая повторы и снимки. Снимок не означает новое подключение. Для UDP показаны только известные удалённые адреса. Направление определяет агент приблизительно.</p>
   {% set labels = {'TCP_CONNECTED':'Новое соединение','TCP_DISCONNECTED':'Больше не наблюдается','TCP_SNAPSHOT':'Снимок','ACTIVE_AT_START':'При запуске агента','UDP_ENDPOINT_AT_START':'При запуске агента','UDP_ENDPOINT_OPENED':'Открытие UDP','UDP_SNAPSHOT':'Снимок UDP','UDP_ENDPOINT_CLOSED':'Закрытие UDP'} %}
@@ -29,7 +59,7 @@
       <tbody id="log-rows">
       {% for stamp, protocol, address, port, direction, local, local_port, event, program, pid, event_id in ip_rows %}
         <tr data-event="{{ event_id }}"><td>{{ stamp.strftime('%H:%M:%S.%f')[:-3] }}</td>
-          <td><a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address) }}">{{ address }}</a></td>
+          <td><a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address, program=program_filter) }}">{{ address }}</a></td>
           <td>{{ port or '—' }}</td><td>{{ protocol }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td>
           <td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
       {% else %}<tr><td colspan="10">Нет событий с удалённым адресом.</td></tr>{% endfor %}
@@ -39,7 +69,7 @@
   <nav class="pagination">
     <span id="log-count" role="status">Загружено записей: {{ ip_rows|length }}{% if not next_cursor %} · Конец журнала{% endif %}</span>
     {% if next_cursor %}
-      <a class="button" id="log-more" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, after=next_cursor) }}">Показать ещё</a>
+      <a class="button" id="log-more" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=program_filter, after=next_cursor) }}">Показать ещё</a>
       <script defer src="{{ url_for('static', filename='connection-log.js') }}"></script>
     {% endif %}
   </nav>

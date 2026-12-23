@@ -42,6 +42,14 @@ DETAIL = """
     FROM (""" + BASE + """) AS observations
     WHERE (%(peer)s = '' OR peer = %(peer)s)
 """
+PROCESS_GROUPS = """
+    SELECT lower(coalesce(trim(process_name), '')) AS name,
+           count(*), count(DISTINCT peer), count(DISTINCT process_id),
+           min(stamp), max(stamp),
+           array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int)
+    FROM (""" + DETAIL + """) AS events
+    GROUP BY 1 ORDER BY count(*) DESC, name
+"""
 ORDER = " ORDER BY occurred_at, id"
 HEADERS = ("Время UTC", "Протокол", "Удалённый IP", "Удалённый порт", "Направление",
            "Локальный IP", "Локальный порт", "Событие", "Процесс", "PID", "ID")
@@ -62,7 +70,15 @@ def ip_view(connection, tables, database, csv_download):
         abort(400)
     summary = request.args.get("mode") == "summary" and not peer
     params = dict(host=host, start=start, end=end, peer=peer)
+    grouped = request.args.get("mode") == "processes"
+    process = request.args.get("program") if not (summary or grouped) else None
     query = DETAIL
+    if process is not None:
+        if "\x00" in process:
+            abort(400)
+        params["program"] = process
+        query += " AND lower(coalesce(trim(process_name), '')) = lower(%(program)s)"
+    export_query = query + ORDER
     cursor = request.args.get("after")
     next_cursor = None
     if cursor and not summary:
@@ -76,12 +92,14 @@ def ip_view(connection, tables, database, csv_download):
             abort(400)
         query += " AND (occurred_at, id) > (%(after)s, %(last_id)s)"
     if host and request.args.get("export") == "csv":
-        return csv_download(connection, sql.SQL(DETAIL + ORDER), params, HEADERS,
+        return csv_download(connection, sql.SQL(export_query), params, HEADERS,
                             f"connections-{day}.csv")
     rows, hosts, warning = [], [], None
     try:
         with connection.transaction():
-            if host and summary:
+            if host and grouped:
+                rows = connection.execute(PROCESS_GROUPS, params).fetchall()
+            elif host and summary:
                 rows = connection.execute(SUMMARY, params).fetchall()
             elif host:
                 rows = connection.execute(query + ORDER + " LIMIT %(take)s",
@@ -99,4 +117,5 @@ def ip_view(connection, tables, database, csv_download):
                    if host else "Введите имя компьютера вручную.")
     return render_template("index.html", tables=tables, database=database, ip_view=True,
                            computer=host, day=day, peer=peer, ip_hosts=hosts, warning=warning,
+                           grouped=grouped, program_filter=process,
                            ip_rows=rows, summary=summary, cursor=cursor, next_cursor=next_cursor)

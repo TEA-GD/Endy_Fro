@@ -90,6 +90,21 @@ def test_connections():
             res = client.get('/', query_string={**args,'export':'csv'}, auth=('reader','test'))
             rows = list(csv.reader(io.StringIO(res.data.decode('utf-8-sig'))))
             assert [r[-1] for r in rows[1:]] == ids
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""UPDATE agent_events SET process_name =
+                    CASE WHEN id % 2 = 0 THEN 'App.EXE' ELSE 'app.exe' END,
+                    process_id = id % 2 + 1 WHERE occurred_at = '2026-01-02 15:00Z'""")
+            groups = get(mode='processes')
+            assert groups.count('class="process-track"') == 3
+            assert '<td>2051</td><td>1</td><td>2</td>' in groups
+            assert 'program=app.exe' in groups and 'program=' in groups
+            assert get(program='').count('data-event=') == 80
+            assert get(program='sample.exe', peer='192.0.2.2').count('data-event=') == 3
+            detail = get(program='app.exe')
+            assert 'program=app.exe&amp;after=' in detail
+            res = client.get('/', query_string={**args,'program':'app.exe','export':'csv'},
+                             auth=('reader','test'))
+            assert len(list(csv.reader(io.StringIO(res.data.decode('utf-8-sig'))))) == 2052
         finally:
             server.cleanup()
 
