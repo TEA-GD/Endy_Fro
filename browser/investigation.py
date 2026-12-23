@@ -96,6 +96,12 @@ def investigation(db, tables, database, visible_columns, csv_download):
             continue
         query = sql.SQL("SELECT * FROM ({}) e WHERE ts >= %(start)s AND ts < %(end)s").format(
             source_query(table, cols))
+        if table == "ksc_events":
+            # Match the displayed event type only. Preserve unnamed events and IOC findings.
+            params["hidden_ksc"] = ["Объект поврежден", "Запущен поиск IOC", "Завершен поиск IOC"]
+            query += sql.SQL("""
+                AND translate(coalesce(kind, ''), 'ёЁ', 'еЕ') <> ALL(%(hidden_ksc)s::text[])
+            """)
         if host:
             query += sql.SQL(" AND lower(pc) = lower(%(host)s)")
         if term:
