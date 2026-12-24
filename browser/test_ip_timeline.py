@@ -114,6 +114,16 @@ def test_connections():
             res = client.get('/', query_string={**args,'program':'app.exe','export':'csv'},
                              auth=('reader','test'))
             assert len(list(csv.reader(io.StringIO(res.data.decode('utf-8-sig'))))) == 2052
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""UPDATE agent_events SET process_name=' ', executable='/opt/second.exe'
+                              WHERE event_type='TCP_SNAPSHOT' AND host='pc1'""")
+            summary = get(mode='summary')
+            assert '/opt/second.exe<br>sample.exe' in summary
+            assert '/opt/second.exe' in get(peer='192.0.2.2')
+            assert '/opt/second.exe' in get(mode='processes')
+            assert get(program='/opt/second.exe').count('data-event=') == 1
+            all_events = client.get('/', query_string={'end':'2026-01-02T06:00'}, auth=('reader','test'))
+            assert '<td>/opt/second.exe</td>' in all_events.text
         finally:
             server.cleanup()
 

@@ -1,0 +1,180 @@
+diff --git a/browser/device_events.py b/browser/device_events.py
+index 5d8b33c..6c0a415 100644
+--- a/browser/device_events.py
++++ b/browser/device_events.py
+@@ -304,7 +304,7 @@ def event_counts(connection, sources, labels, filters, visible_rows, *, pc_histo
+     visible_counts = {}
+     visible_ips = {}
+     visible_accounts = {}
+-    for _, label, _, address, _, _, account in visible_rows:
++    for _, label, _, address, _, _, account, _ in visible_rows:
+         visible_counts[label] = visible_counts.get(label, 0) + 1
+         if address:
+             visible_ips.setdefault(label, set()).add(address)
+@@ -350,7 +350,7 @@ def read_events_by_source(connection, sources, labels, filters, grouped, page, p
+     offset = (page - 1) * page_size
+     params = {**filters, "take": offset + page_size + 1, "recent_limit": RECENT_PER_SOURCE}
+     query = sql.SQL("""
+-        SELECT occurred_at, dataset, computer, address, destination, message, account, identity
++        SELECT occurred_at, dataset, computer, address, destination, message, account, program, identity
+         FROM ({}) AS source {}
+         ORDER BY {}occurred_at DESC, identity DESC
+         LIMIT %(take)s
+@@ -374,14 +374,14 @@ def read_events_by_source(connection, sources, labels, filters, grouped, page, p
+                     skipped.append(label)
+ 
+     def order(row):
+-        time, dataset, computer, address, _, _, _, identity = row
++        time, dataset, computer, address, _, _, _, _, identity = row
+         chronology = (-time.timestamp(), dataset, -identity)
+         if grouped:
+             return (computer is None, computer or "", address is None, address or "", *chronology)
+         return chronology
+ 
+     rows.sort(key=order)
+-    return [row[:7] for row in rows[offset:offset + page_size + 1]], limited, skipped
++    return [row[:-1] for row in rows[offset:offset + page_size + 1]], limited, skipped
+ 
+ 
+ def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False, host_search=False):
+@@ -403,7 +403,7 @@ def read_events(connection, sources, filters, grouped, page, page_size, *, recen
+     ]
+     offset = (page - 1) * page_size
+     rows = connection.execute(sql.SQL("""
+-        SELECT occurred_at, dataset, computer, address, destination, message, account
++        SELECT occurred_at, dataset, computer, address, destination, message, account, program
+         FROM ({}) AS events
+         ORDER BY {}occurred_at DESC, dataset, identity DESC
+         LIMIT %(limit)s OFFSET %(offset)s
+diff --git a/browser/ip_timeline.py b/browser/ip_timeline.py
+index 9d939e9..3f89bc1 100644
+--- a/browser/ip_timeline.py
++++ b/browser/ip_timeline.py
+@@ -9,9 +9,10 @@ from process_timeline import REPORT_TZ, day_bounds, event_strip
+ 
+ 
+ # A disconnection is evidence of disappearance, not an active connection.
+-BASE = """
++PROGRAM = "coalesce(nullif(trim(process_name), ''), nullif(trim(executable), ''))"
++BASE = f"""
+     SELECT id, occurred_at, protocol, occurred_at AT TIME ZONE INTERVAL '+03:00' AS stamp, destination_ip AS peer,
+-           destination_port AS port, source_ip, source_port, process_name, process_id,
++           destination_port AS port, source_ip, source_port, {PROGRAM} AS process_name, process_id,
+            event_type, CASE details->>'CONNECTION_DIRECTION'
+              WHEN 'incoming' THEN 'Входящее'
+              WHEN 'outgoing' THEN 'Исходящее'
+@@ -29,7 +30,8 @@ BASE = """
+ SUMMARY = """
+     SELECT peer, port, direction, min(stamp), max(stamp),
+            count(*) FILTER (WHERE event_type = 'TCP_CONNECTED'),
+-           array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int)
++           array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int),
++           array_agg(DISTINCT process_name ORDER BY process_name) FILTER (WHERE process_name IS NOT NULL)
+     FROM (""" + BASE + """) AS observations
+     WHERE protocol = 'TCP' AND event_type <> 'TCP_DISCONNECTED'
+     GROUP BY peer, port, direction
+@@ -42,9 +44,9 @@ DETAIL = """
+     FROM (""" + BASE + """) AS observations
+     WHERE (%(peer)s = '' OR peer = %(peer)s)
+ """
+-LIFETIMES = """
++LIFETIMES = f"""
+     UNION ALL
+-    SELECT process_name, process_id,
++    SELECT {PROGRAM} AS process_name, process_id,
+            greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00',
+            least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
+                AT TIME ZONE INTERVAL '+03:00', false
+@@ -56,14 +58,14 @@ LIFETIMES = """
+ 
+ def process_groups(with_lifetimes):
+     # Aggregate network counts separately so overlapping lifetimes never multiply events.
+-    return """
++    return f"""
+     WITH evidence AS (
+-        SELECT process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
++        SELECT {PROGRAM} AS process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
+                occurred_at AT TIME ZONE INTERVAL '+03:00', true
+         FROM public.agent_events
+         WHERE lower(host) = lower(%(host)s)
+           AND occurred_at >= %(start)s AND occurred_at < %(end)s
+-          AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
++          AND ({PROGRAM} IS NOT NULL OR process_id IS NOT NULL
+                OR destination_ip NOT IN ('', '*', '::', '0.0.0.0'))
+     """ + (LIFETIMES if with_lifetimes else "") + """
+     ), activity AS (
+@@ -92,7 +94,7 @@ def process_groups(with_lifetimes):
+ 
+ ORDER = " ORDER BY occurred_at, id"
+ HEADERS = ("Время UTC+3", "Протокол", "Удалённый IP", "Удалённый порт", "Направление",
+-           "Локальный IP", "Локальный порт", "Событие", "Процесс", "PID", "ID")
++           "Локальный IP", "Локальный порт", "Событие", "Программа / процесс", "PID", "ID")
+ 
+ 
+ def ip_view(connection, tables, database, csv_download):
+diff --git a/browser/templates/device_events.html b/browser/templates/device_events.html
+index afce5dc..1e31d7b 100644
+--- a/browser/templates/device_events.html
++++ b/browser/templates/device_events.html
+@@ -201,17 +201,17 @@
+ <div class="panel">
+   <div class="scroll" tabindex="0" role="region" aria-label="События всех источников">
+     <table>
+-      <thead><tr><th>Время</th><th>Источник</th><th>Компьютер</th><th>IP компьютера или источника</th><th>IP назначения</th><th>Сообщение</th></tr></thead>
++      <thead><tr><th>Время</th><th>Источник</th><th>Компьютер</th><th>IP компьютера или источника</th><th>IP назначения</th><th>Программа / процесс</th><th>Сообщение</th></tr></thead>
+       <tbody>
+-        {% for time, source, name, ip, destination, message, account in timeline_rows %}
++        {% for time, source, name, ip, destination, message, account, program in timeline_rows %}
+           {% if grouped and loop.changed(name, ip) %}
+-            <tr class="event-group"><td colspan="6"><strong>{{ name or 'Без имени' }} · {{ ip or 'Без IP' }}</strong></td></tr>
++            <tr class="event-group"><td colspan="7"><strong>{{ name or 'Без имени' }} · {{ ip or 'Без IP' }}</strong></td></tr>
+           {% endif %}
+           <tr><td>{{ time or '—' }}</td><td>{{ source }}</td><td>{% if source == 'Kaspersky' and name and ip and not pc_history %}
+             <a class="button" href="{{ url_for('index', order='pc', computer=name, ip=ip, start=date_from, end=date_before) }}">{{ name }}</a>
+-          {% else %}{{ name or '—' }}{% endif %}</td><td>{{ ip or '—' }}</td><td>{{ destination or '—' }}</td><td>{{ message or '—' }}</td></tr>
++          {% else %}{{ name or '—' }}{% endif %}</td><td>{{ ip or '—' }}</td><td>{{ destination or '—' }}</td><td>{{ program or '—' }}</td><td>{{ message or '—' }}</td></tr>
+         {% else %}
+-          <tr><td colspan="6">События не найдены.</td></tr>
++          <tr><td colspan="7">События не найдены.</td></tr>
+         {% endfor %}
+       </tbody>
+     </table>
+diff --git a/browser/templates/ip_timeline.html b/browser/templates/ip_timeline.html
+index 7778b74..101d754 100644
+--- a/browser/templates/ip_timeline.html
++++ b/browser/templates/ip_timeline.html
+@@ -63,13 +63,13 @@
+   {% set labels = {'TCP_CONNECTED':'Новое соединение','TCP_DISCONNECTED':'Больше не наблюдается','TCP_SNAPSHOT':'Снимок','ACTIVE_AT_START':'При запуске агента','UDP_ENDPOINT_AT_START':'При запуске агента','UDP_ENDPOINT_OPENED':'Открытие UDP','UDP_SNAPSHOT':'Снимок UDP','UDP_ENDPOINT_CLOSED':'Закрытие UDP'} %}
+   <div class="panel scroll" id="log-scroll" tabindex="0" role="region" aria-label="Журнал подключений">
+     <table>
+-      <thead><tr><th>Время UTC+3</th><th>Удалённый IP</th><th>Порт</th><th>Протокол</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>Процесс</th><th>PID</th></tr></thead>
++      <thead><tr><th>Время UTC+3</th><th>Удалённый IP</th><th>Порт</th><th>Программа / процесс</th><th>Протокол</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>PID</th></tr></thead>
+       <tbody id="log-rows">
+       {% for stamp, protocol, address, port, direction, local, local_port, event, program, pid, event_id in ip_rows %}
+         <tr data-event="{{ event_id }}"><td>{{ stamp.strftime('%H:%M:%S.%f')[:-3] }}</td>
+           <td><a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address, program=program_filter) }}">{{ address }}</a></td>
+-          <td>{{ port or '—' }}</td><td>{{ protocol }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td>
+-          <td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
++          <td>{{ port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ protocol }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td>
++          <td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
+       {% else %}<tr><td colspan="10">Нет событий с удалённым адресом.</td></tr>{% endfor %}
+       </tbody>
+     </table>
+@@ -87,14 +87,15 @@
+   <p class="secondary">«Новые» учитывает только TCP_CONNECTED. Снимки и соединения при запуске агента не увеличивают счётчик. Нажмите IP-адрес для просмотра времени событий и процессов.</p>
+   <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала IP-подключений">
+     <table>
+-      <thead><tr><th>Удалённый IP</th><th>Порт</th><th>Направление</th><th>Новые</th><th>
++      <thead><tr><th>Удалённый IP</th><th>Порт</th><th>Направление</th><th>Новые</th><th>Программы / процессы</th><th>
+         <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+       </th></tr></thead>
+       <tbody>
+-      {% for address, port, direction, first, last, count, slots in ip_rows %}
++      {% for address, port, direction, first, last, count, slots, programs in ip_rows %}
+         <tr>
+           <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address) }}">{{ address }}</a></td>
+           <td>{{ port or '—' }}</td><td>{{ direction }}</td><td>{{ count }}</td>
++          <td>{% for name in programs or [] %}{{ name }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
+           <td class="process-track-cell">
+             <div class="process-track" aria-hidden="true">
+               {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC+3"></span>{% endfor %}

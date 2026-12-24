@@ -9,9 +9,10 @@ from process_timeline import REPORT_TZ, day_bounds, event_strip
 
 
 # A disconnection is evidence of disappearance, not an active connection.
-BASE = """
+PROGRAM = "coalesce(nullif(trim(process_name), ''), nullif(trim(executable), ''))"
+BASE = f"""
     SELECT id, occurred_at, protocol, occurred_at AT TIME ZONE INTERVAL '+03:00' AS stamp, destination_ip AS peer,
-           destination_port AS port, source_ip, source_port, process_name, process_id,
+           destination_port AS port, source_ip, source_port, {PROGRAM} AS process_name, process_id,
            event_type, CASE details->>'CONNECTION_DIRECTION'
              WHEN 'incoming' THEN 'Входящее'
              WHEN 'outgoing' THEN 'Исходящее'
@@ -29,7 +30,8 @@ BASE = """
 SUMMARY = """
     SELECT peer, port, direction, min(stamp), max(stamp),
            count(*) FILTER (WHERE event_type = 'TCP_CONNECTED'),
-           array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int)
+           array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int),
+           array_agg(DISTINCT process_name ORDER BY process_name) FILTER (WHERE process_name IS NOT NULL)
     FROM (""" + BASE + """) AS observations
     WHERE protocol = 'TCP' AND event_type <> 'TCP_DISCONNECTED'
     GROUP BY peer, port, direction
@@ -42,9 +44,9 @@ DETAIL = """
     FROM (""" + BASE + """) AS observations
     WHERE (%(peer)s = '' OR peer = %(peer)s)
 """
-LIFETIMES = """
+LIFETIMES = f"""
     UNION ALL
-    SELECT process_name, process_id,
+    SELECT {PROGRAM} AS process_name, process_id,
            greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00',
            least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
                AT TIME ZONE INTERVAL '+03:00', false
@@ -56,14 +58,14 @@ LIFETIMES = """
 
 def process_groups(with_lifetimes):
     # Aggregate network counts separately so overlapping lifetimes never multiply events.
-    return """
+    return f"""
     WITH evidence AS (
-        SELECT process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
+        SELECT {PROGRAM} AS process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
                occurred_at AT TIME ZONE INTERVAL '+03:00', true
         FROM public.agent_events
         WHERE lower(host) = lower(%(host)s)
           AND occurred_at >= %(start)s AND occurred_at < %(end)s
-          AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
+          AND ({PROGRAM} IS NOT NULL OR process_id IS NOT NULL
                OR destination_ip NOT IN ('', '*', '::', '0.0.0.0'))
     """ + (LIFETIMES if with_lifetimes else "") + """
     ), activity AS (
@@ -92,7 +94,7 @@ def process_groups(with_lifetimes):
 
 ORDER = " ORDER BY occurred_at, id"
 HEADERS = ("Время UTC+3", "Протокол", "Удалённый IP", "Удалённый порт", "Направление",
-           "Локальный IP", "Локальный порт", "Событие", "Процесс", "PID", "ID")
+           "Локальный IP", "Локальный порт", "Событие", "Программа / процесс", "PID", "ID")
 
 
 def ip_view(connection, tables, database, csv_download):

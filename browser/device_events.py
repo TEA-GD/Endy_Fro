@@ -304,7 +304,7 @@ def event_counts(connection, sources, labels, filters, visible_rows, *, pc_histo
     visible_counts = {}
     visible_ips = {}
     visible_accounts = {}
-    for _, label, _, address, _, _, account in visible_rows:
+    for _, label, _, address, _, _, account, _ in visible_rows:
         visible_counts[label] = visible_counts.get(label, 0) + 1
         if address:
             visible_ips.setdefault(label, set()).add(address)
@@ -350,7 +350,7 @@ def read_events_by_source(connection, sources, labels, filters, grouped, page, p
     offset = (page - 1) * page_size
     params = {**filters, "take": offset + page_size + 1, "recent_limit": RECENT_PER_SOURCE}
     query = sql.SQL("""
-        SELECT occurred_at, dataset, computer, address, destination, message, account, identity
+        SELECT occurred_at, dataset, computer, address, destination, message, account, program, identity
         FROM ({}) AS source {}
         ORDER BY {}occurred_at DESC, identity DESC
         LIMIT %(take)s
@@ -374,14 +374,14 @@ def read_events_by_source(connection, sources, labels, filters, grouped, page, p
                     skipped.append(label)
 
     def order(row):
-        time, dataset, computer, address, _, _, _, identity = row
+        time, dataset, computer, address, _, _, _, _, identity = row
         chronology = (-time.timestamp(), dataset, -identity)
         if grouped:
             return (computer is None, computer or "", address is None, address or "", *chronology)
         return chronology
 
     rows.sort(key=order)
-    return [row[:7] for row in rows[offset:offset + page_size + 1]], limited, skipped
+    return [row[:-1] for row in rows[offset:offset + page_size + 1]], limited, skipped
 
 
 def read_events(connection, sources, filters, grouped, page, page_size, *, recent=False, pc_history=False, host_search=False):
@@ -403,7 +403,7 @@ def read_events(connection, sources, filters, grouped, page, page_size, *, recen
     ]
     offset = (page - 1) * page_size
     rows = connection.execute(sql.SQL("""
-        SELECT occurred_at, dataset, computer, address, destination, message, account
+        SELECT occurred_at, dataset, computer, address, destination, message, account, program
         FROM ({}) AS events
         ORDER BY {}occurred_at DESC, dataset, identity DESC
         LIMIT %(limit)s OFFSET %(offset)s

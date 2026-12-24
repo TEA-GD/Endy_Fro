@@ -63,13 +63,13 @@
   {% set labels = {'TCP_CONNECTED':'Новое соединение','TCP_DISCONNECTED':'Больше не наблюдается','TCP_SNAPSHOT':'Снимок','ACTIVE_AT_START':'При запуске агента','UDP_ENDPOINT_AT_START':'При запуске агента','UDP_ENDPOINT_OPENED':'Открытие UDP','UDP_SNAPSHOT':'Снимок UDP','UDP_ENDPOINT_CLOSED':'Закрытие UDP'} %}
   <div class="panel scroll" id="log-scroll" tabindex="0" role="region" aria-label="Журнал подключений">
     <table>
-      <thead><tr><th>Время UTC+3</th><th>Удалённый IP</th><th>Порт</th><th>Протокол</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>Процесс</th><th>PID</th></tr></thead>
+      <thead><tr><th>Время UTC+3</th><th>Удалённый IP</th><th>Порт</th><th>Программа / процесс</th><th>Протокол</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>PID</th></tr></thead>
       <tbody id="log-rows">
       {% for stamp, protocol, address, port, direction, local, local_port, event, program, pid, event_id in ip_rows %}
         <tr data-event="{{ event_id }}"><td>{{ stamp.strftime('%H:%M:%S.%f')[:-3] }}</td>
           <td><a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address, program=program_filter) }}">{{ address }}</a></td>
-          <td>{{ port or '—' }}</td><td>{{ protocol }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td>
-          <td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
+          <td>{{ port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ protocol }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td>
+          <td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
       {% else %}<tr><td colspan="10">Нет событий с удалённым адресом.</td></tr>{% endfor %}
       </tbody>
     </table>
@@ -87,14 +87,15 @@
   <p class="secondary">«Новые» учитывает только TCP_CONNECTED. Снимки и соединения при запуске агента не увеличивают счётчик. Нажмите IP-адрес для просмотра времени событий и процессов.</p>
   <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала IP-подключений">
     <table>
-      <thead><tr><th>Удалённый IP</th><th>Порт</th><th>Направление</th><th>Новые</th><th>
+      <thead><tr><th>Удалённый IP</th><th>Порт</th><th>Направление</th><th>Новые</th><th>Программы / процессы</th><th>
         <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
       </th></tr></thead>
       <tbody>
-      {% for address, port, direction, first, last, count, slots in ip_rows %}
+      {% for address, port, direction, first, last, count, slots, programs in ip_rows %}
         <tr>
           <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address) }}">{{ address }}</a></td>
           <td>{{ port or '—' }}</td><td>{{ direction }}</td><td>{{ count }}</td>
+          <td>{% for name in programs or [] %}{{ name }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
           <td class="process-track-cell">
             <div class="process-track" aria-hidden="true">
               {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC+3"></span>{% endfor %}
