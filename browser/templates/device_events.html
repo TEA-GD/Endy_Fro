@@ -201,17 +201,17 @@
 <div class="panel">
   <div class="scroll" tabindex="0" role="region" aria-label="События всех источников">
     <table>
-      <thead><tr><th>Время</th><th>Источник</th><th>Компьютер</th><th>IP компьютера или источника</th><th>IP назначения</th><th>Программа / процесс</th><th>Сообщение</th></tr></thead>
+      <thead><tr><th>Время</th><th>Источник</th><th>Компьютер</th><th>IP компьютера или источника</th><th>IP назначения</th><th>Программа / процесс</th><th>Полный путь</th><th>Сообщение</th></tr></thead>
       <tbody>
-        {% for time, source, name, ip, destination, message, account, program in timeline_rows %}
+        {% for time, source, name, ip, destination, message, account, program, path in timeline_rows %}
           {% if grouped and loop.changed(name, ip) %}
-            <tr class="event-group"><td colspan="7"><strong>{{ name or 'Без имени' }} · {{ ip or 'Без IP' }}</strong></td></tr>
+            <tr class="event-group"><td colspan="8"><strong>{{ name or 'Без имени' }} · {{ ip or 'Без IP' }}</strong></td></tr>
           {% endif %}
           <tr><td>{{ time or '—' }}</td><td>{{ source }}</td><td>{% if source == 'Kaspersky' and name and ip and not pc_history %}
             <a class="button" href="{{ url_for('index', order='pc', computer=name, ip=ip, start=date_from, end=date_before) }}">{{ name }}</a>
-          {% else %}{{ name or '—' }}{% endif %}</td><td>{{ ip or '—' }}</td><td>{{ destination or '—' }}</td><td>{{ program or '—' }}</td><td>{{ message or '—' }}</td></tr>
+          {% else %}{{ name or '—' }}{% endif %}</td><td>{{ ip or '—' }}</td><td>{{ destination or '—' }}</td><td>{{ program or '—' }}</td><td>{{ path or '—' }}</td><td>{{ message or '—' }}</td></tr>
         {% else %}
-          <tr><td colspan="7">События не найдены.</td></tr>
+          <tr><td colspan="8">События не найдены.</td></tr>
         {% endfor %}
       </tbody>
     </table>

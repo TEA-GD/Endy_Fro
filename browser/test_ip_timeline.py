@@ -124,6 +124,17 @@ def test_connections():
             assert get(program='/opt/second.exe').count('data-event=') == 1
             all_events = client.get('/', query_string={'end':'2026-01-02T06:00'}, auth=('reader','test'))
             assert '<td>/opt/second.exe</td>' in all_events.text
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""UPDATE agent_events SET executable =
+                    CASE WHEN id % 2 = 0 THEN '/opt/App.exe' ELSE '/tmp/App.exe' END
+                    WHERE lower(process_name)='app.exe'""")
+            for page in (get(mode='processes'), get(mode='summary'), get(program='app.exe')):
+                assert '/opt/App.exe' in page and '/tmp/App.exe' in page
+            csv_data = client.get('/', query_string={**args,'export':'csv'}, auth=('reader','test'))
+            exported = list(csv.reader(io.StringIO(csv_data.data.decode('utf-8-sig'))))
+            assert exported[0][-3] == 'Полный путь'
+            assert {r[-3] for r in exported[1:] if r[-4].lower() == 'app.exe'} == {
+                '/opt/App.exe', '/tmp/App.exe'}
         finally:
             server.cleanup()
 

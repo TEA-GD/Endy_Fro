@@ -70,7 +70,7 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
                    lower(rtrim({computer}, '.') COLLATE "default") AS computer,
                    split_part({address}, '/', 1) AS address,
                    split_part({destination}, '/', 1) AS destination,
-                   {message} AS message, {event_type} AS event_type, {event_name} AS event_name, {account} AS account, {program} AS program, {port} AS port, {identity} AS identity, {search_text} AS search_text
+                   {message} AS message, {event_type} AS event_type, {event_name} AS event_name, {account} AS account, {program} AS program, {path} AS program_path, {port} AS port, {identity} AS identity, {search_text} AS search_text
             FROM {table}
         """).format(
             moment=sql.Identifier(moment), label=sql.Literal(label),
@@ -78,6 +78,7 @@ def event_sources(connection, tables, visible_columns, time_columns, *, ksc_iden
             message=text_field(columns, ("message", "event_name", "event_type", "event_code")),
             event_type=text_field(columns, KSC_TYPE_FIELDS),
             event_name=text_field(columns, ("event_name",)),
+            path=text_field(columns, ("executable",)) if table == "agent_events" else sql.SQL("NULL::text"),
             program=text_field(columns, ("process_name", "executable")) if table == "agent_events" else sql.SQL("NULL::text"),
             port=text_field(columns, ("destination_port",)) if table == "agent_events" else sql.SQL("NULL::text"),
             account=text_field(columns, ("Пользователь", "username", "duser", "suser", "user_name", "account", "Имя пользователя")),
@@ -304,7 +305,7 @@ def event_counts(connection, sources, labels, filters, visible_rows, *, pc_histo
     visible_counts = {}
     visible_ips = {}
     visible_accounts = {}
-    for _, label, _, address, _, _, account, _ in visible_rows:
+    for _, label, _, address, _, _, account, _, _ in visible_rows:
         visible_counts[label] = visible_counts.get(label, 0) + 1
         if address:
             visible_ips.setdefault(label, set()).add(address)
@@ -350,7 +351,7 @@ def read_events_by_source(connection, sources, labels, filters, grouped, page, p
     offset = (page - 1) * page_size
     params = {**filters, "take": offset + page_size + 1, "recent_limit": RECENT_PER_SOURCE}
     query = sql.SQL("""
-        SELECT occurred_at, dataset, computer, address, destination, message, account, program, identity
+        SELECT occurred_at, dataset, computer, address, destination, message, account, program, program_path, identity
         FROM ({}) AS source {}
         ORDER BY {}occurred_at DESC, identity DESC
         LIMIT %(take)s
@@ -374,7 +375,7 @@ def read_events_by_source(connection, sources, labels, filters, grouped, page, p
                     skipped.append(label)
 
     def order(row):
-        time, dataset, computer, address, _, _, _, _, identity = row
+        time, dataset, computer, address, _, _, _, _, _, identity = row
         chronology = (-time.timestamp(), dataset, -identity)
         if grouped:
             return (computer is None, computer or "", address is None, address or "", *chronology)
@@ -403,7 +404,7 @@ def read_events(connection, sources, filters, grouped, page, page_size, *, recen
     ]
     offset = (page - 1) * page_size
     rows = connection.execute(sql.SQL("""
-        SELECT occurred_at, dataset, computer, address, destination, message, account, program
+        SELECT occurred_at, dataset, computer, address, destination, message, account, program, program_path
         FROM ({}) AS events
         ORDER BY {}occurred_at DESC, dataset, identity DESC
         LIMIT %(limit)s OFFSET %(offset)s
