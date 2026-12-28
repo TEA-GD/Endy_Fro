@@ -1,0 +1,158 @@
+diff --git a/EndPoint/Agent/src/WatcherAgent/AgentConfig.cs b/EndPoint/Agent/src/WatcherAgent/AgentConfig.cs
+index 5ecbe1c..02bef75 100644
+--- a/EndPoint/Agent/src/WatcherAgent/AgentConfig.cs
++++ b/EndPoint/Agent/src/WatcherAgent/AgentConfig.cs
+@@ -20,2 +20,3 @@ internal sealed class AgentConfig
+     public bool collect_browser_dns { get; set; }
++    public bool collect_outbound { get; set; }
+     public bool collect_udp { get; set; } = true;
+diff --git a/EndPoint/Agent/src/WatcherAgent/Outbound.cs b/EndPoint/Agent/src/WatcherAgent/Outbound.cs
+new file mode 100644
+index 0000000..85aca55
+--- /dev/null
++++ b/EndPoint/Agent/src/WatcherAgent/Outbound.cs
+@@ -0,0 +1,126 @@
++using System.Diagnostics;
++using System.Net;
++using Microsoft.Diagnostics.Tracing.Parsers;
++using Microsoft.Diagnostics.Tracing.Session;
++
++namespace WatcherAgent;
++
++internal sealed class Outbound : IDisposable
++{
++    private record struct Key(DateTime Minute, int Pid, string Protocol, string Address, int Port);
++    private readonly object gate = new();
++    private Dictionary<Key,(long bytes, DateTime first)> pending = [];
++    private readonly AgentConfig cfg;
++    private readonly Action<List<Dictionary<string,string>>> send;
++    private TraceEventSession? session;
++    private readonly Timer timer;
++    private volatile bool running;
++    private int dropped, flushing;
++
++    internal Outbound(AgentConfig config, Action<List<Dictionary<string,string>>> emit)
++    {
++        cfg = config;
++        send = emit;
++        try
++        {
++            session = new TraceEventSession("Endy-Watcher-Outbound");
++            session.EnableKernelProvider(KernelTraceEventParser.Keywords.NetworkTCPIP);
++            var source = session.Source;
++            var kernel = source.Kernel;
++            kernel.TcpIpSend += e => Add(e.TimeStamp,e.ProcessID,"TCP",e.daddr,e.dport,e.size);
++            kernel.TcpIpSendIPV6 += e => Add(e.TimeStamp,e.ProcessID,"TCP",e.daddr,e.dport,e.size);
++            kernel.UdpIpSend += e => Add(e.TimeStamp,e.ProcessID,"UDP",e.daddr,e.dport,e.size);
++            kernel.UdpIpSendIPV6 += e => Add(e.TimeStamp,e.ProcessID,"UDP",e.daddr,e.dport,e.size);
++            running = true;
++            Task.Factory.StartNew(() =>
++            {
++                try { source.Process(); }
++                catch (Exception e) { Console.Error.WriteLine(e.Message); }
++                finally { running=false; }
++            }, TaskCreationOptions.LongRunning);
++        }
++        catch (Exception e) { Console.Error.WriteLine("Outbound ETW: "+e.Message); }
++        timer = new Timer(_ => Flush(), null, 60000, 60000);
++    }
++
++    private void Add(DateTime stamp,int pid,string protocol,IPAddress address,int port,int size)
++    {
++        if (size<=0 || IPAddress.IsLoopback(address)) return;
++        var utc = stamp.ToUniversalTime();
++        var key = new Key(utc.Date.AddMinutes(utc.Hour*60+utc.Minute),Math.Max(pid,0),
++                          protocol,address.ToString(),port & 65535);
++        lock (gate)
++        {
++            if (!pending.TryGetValue(key,out var value) && pending.Count>=4096)
++            {
++                Interlocked.Increment(ref dropped);
++                return;
++            }
++            pending[key] = (value.bytes+size, value.bytes==0 || utc<value.first ? utc : value.first);
++        }
++    }
++
++    private Dictionary<string,string> Row(string type, DateTime time) => new()
++    {
++        ["MONITORED_HOST"]=cfg.agent_id, ["DEVICE_CATEGORY"]=cfg.device_category,
++        ["EVENT_TYPE"]=type, ["EVENT_ID"]=Guid.NewGuid().ToString(),
++        ["TIMESTAMP_UTC"]=time.ToString("O")
++    };
++
++    private void Flush()
++    {
++        if (Interlocked.Exchange(ref flushing,1)!=0) return;
++        try
++        {
++            Dictionary<Key,(long bytes, DateTime first)> batch;
++            lock (gate) { batch=pending; pending=[]; }
++            var rows = new List<Dictionary<string,string>>();
++            var names = new Dictionary<int,(DateTime start,string name,string path)>();
++            foreach (var (key,sample) in batch)
++            {
++                var row = Row("NET_SENT",key.Minute);
++                row["PROCESS_ID"]=key.Pid.ToString();
++                row["RECIEVER_IP"]=key.Address;
++                row["PORT_USED"]=key.Port.ToString();
++                row["PROTOCOL"]=key.Protocol;
++                row["SENT_BYTES"]=sample.bytes.ToString();
++                if (!names.TryGetValue(key.Pid,out var info))
++                {
++                    info=(DateTime.MaxValue,"","");
++                    try
++                    {
++                        using var process=Process.GetProcessById(key.Pid);
++                        info=(process.StartTime.ToUniversalTime(),process.ProcessName,"");
++                        info.path=process.MainModule?.FileName ?? "";
++                    }
++                    catch (Exception) { /* Exited or protected process. */ }
++                    names[key.Pid]=info;
++                }
++                if (info.start <= sample.first)
++                {
++                    row["PROCESS_NAME"]=info.name;
++                    row["SOFTWARE_THAT_USED"]=info.path;
++                }
++                rows.Add(row);
++            }
++            var status = Row("NET_METER",DateTime.UtcNow);
++            status["STATE"]=running ? "running" : "unavailable";
++            status["DROPPED"]=Interlocked.Exchange(ref dropped,0).ToString();
++            try { status["LOST"]=running ? session!.EventsLost.ToString() : ""; }
++            catch (Exception) { status["LOST"]="unknown"; }
++            rows.Add(status);
++            send(rows);
++        }
++        catch (Exception e) { Interlocked.Increment(ref dropped); Console.Error.WriteLine(e.Message); }
++        finally { Volatile.Write(ref flushing,0); }
++    }
++
++    public void Dispose()
++    {
++        timer.Dispose();
++        try { session?.Dispose(); }
++        catch (Exception e) { Console.Error.WriteLine("ETW stop: "+e.Message); }
++        running=false;
++        Flush();
++    }
++}
+diff --git a/EndPoint/Agent/src/WatcherAgent/Program.cs b/EndPoint/Agent/src/WatcherAgent/Program.cs
+index ad2620c..0c3675c 100644
+--- a/EndPoint/Agent/src/WatcherAgent/Program.cs
++++ b/EndPoint/Agent/src/WatcherAgent/Program.cs
+@@ -110,2 +110,4 @@ internal static class Program
+                 });
++                using var traffic = cfg.collect_outbound && OperatingSystem.IsWindows() && !once
++                    ? new Outbound(cfg, rows => { QueueBatch(cfg.spool_dir, rows); uploader?.Wake(); }) : null;
+                 Run(cfg, once, stopping.Token, uploader);
+diff --git a/EndPoint/Agent/src/WatcherAgent/WatcherAgent.csproj b/EndPoint/Agent/src/WatcherAgent/WatcherAgent.csproj
+index 6524aa8..a41e4ef 100644
+--- a/EndPoint/Agent/src/WatcherAgent/WatcherAgent.csproj
++++ b/EndPoint/Agent/src/WatcherAgent/WatcherAgent.csproj
+@@ -16,3 +16,3 @@
+ <ItemGroup><Compile Include="../../Shared/MailPayload.cs" Link="MailPayload.cs" /></ItemGroup>
+-<ItemGroup><PackageReference Include="System.Diagnostics.EventLog" Version="10.0.0" /></ItemGroup>
++<ItemGroup><PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.1.21" /><PackageReference Include="System.Diagnostics.EventLog" Version="10.0.0" /></ItemGroup>
+ </Project>

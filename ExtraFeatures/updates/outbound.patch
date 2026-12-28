@@ -1,0 +1,214 @@
+diff --git a/browser/app.py b/browser/app.py
+index aae1cbd..9577fc5 100644
+--- a/browser/app.py
++++ b/browser/app.py
+@@ -23,6 +23,7 @@ from device_events import RECENT_PER_SOURCE, history_summary, event_counts, even
+ from ip_timeline import ip_view
+ from investigation import investigation
+ from input_activity import activity_view
++from outbound import outbound_report
+ from web_history import web_report
+ from process_timeline import REPORT_TZ, day_bounds, event_strip, process_lines
+ from parser_schedules import INTERVALS, PARSERS, schedule_db
+@@ -288,6 +289,8 @@ def create_app():
+             connection.execute("SET LOCAL TIME ZONE 'Etc/GMT-3'")
+             tables = connection.execute(CATALOG).fetchall()
+             database = connection.info.dbname
++            if table is None and request.args.get("view") == "outbound":
++                return outbound_report(connection,tables,database,page,download,csv_download)
+             if table is None and request.args.get("view") == "web-history":
+                 return web_report(connection, tables, database, page, download, csv_download)
+             if table is None and request.args.get("view") == "input-activity":
+diff --git a/browser/outbound.py b/browser/outbound.py
+new file mode 100644
+index 0000000..8cec4b8
+--- /dev/null
++++ b/browser/outbound.py
+@@ -0,0 +1,77 @@
++"""Read-only triage using measured ETW sends and independent DNS observations."""
++from datetime import date, datetime, timedelta
++from flask import abort, render_template, request
++from psycopg import errors
++from process_timeline import REPORT_TZ, day_bounds
++
++
++def outbound_report(db, tables, database, page, download, export):
++    try:
++        day = date.fromisoformat(request.args.get('day') or datetime.now(REPORT_TZ).date().isoformat())
++        start, stop = day_bounds(day)
++        prior = start - timedelta(minutes=9)
++    except (ValueError, OverflowError):
++        abort(400)
++    f = dict(view='outbound', day=day.isoformat())
++    where = ' WHERE occurred_at >= %s AND occurred_at < %s'
++    args = []
++    for field in ('host','process_name','destination_ip'):
++        value = request.args.get(field,'').strip()
++        if len(value)>255 or '\x00' in value:
++            abort(400)
++        f[field] = value
++        if value:
++            where += f' AND lower({field})=lower(%s)'
++            args.append(value)
++    params = [start,stop,*args]
++    ctx = dict(tables=tables,database=database,outbound_view=True,f=f,page=page)
++    flows = ' FROM public.network_flows'+where+' AND sent IS NOT NULL'
++    columns = 'occurred_at,host,process_name,process_id,executable,protocol,destination_ip,destination_port,sent'
++    query = 'SELECT '+columns+flows+' ORDER BY occurred_at DESC,sent DESC,id DESC'
++    try:
++        with db.transaction():
++            db.execute("SET LOCAL statement_timeout='30s'")
++            if download:
++                return export(db,query,params,columns.split(','),f'outbound-{day}.csv')
++            ctx['rows'] = db.execute(query+' LIMIT 101 OFFSET %s',params+[(page-1)*100]).fetchall()
++            hours = dict(db.execute('SELECT extract(hour FROM occurred_at)::int,sum(sent)'+flows+
++                                    ' GROUP BY 1',params).fetchall())
++            ctx.update(hours=hours, total=sum(hours.values()), peak=max([1,*hours.values()]))
++            ctx['ranking'] = [(label,db.execute('SELECT '+field+',sum(sent)'+flows+
++                                ' GROUP BY 1 ORDER BY 2 DESC LIMIT 20',params).fetchall())
++                              for field,label in [('host','ПК'),('process_name','Приложения'),
++                                                  ('destination_ip','Адреса')]]
++            # One peak per PC, including minutes from the previous day at midnight.
++            ctx['alerts'] = db.execute("""
++                WITH minutes AS (
++                  SELECT host,date_trunc('minute',occurred_at) AS m,sum(sent) AS volume
++                """+flows+"""
++                  AND NOT EXISTS (SELECT FROM public.trusted_destinations t WHERE t.ip=destination_ip)
++                  GROUP BY 1,2
++                ), windows AS (
++                  SELECT host,m,sum(volume) OVER (PARTITION BY host ORDER BY m
++                    RANGE BETWEEN interval '9 minutes' PRECEDING AND CURRENT ROW) AS amount
++                  FROM minutes
++                ) SELECT DISTINCT ON (host) host,m,amount FROM windows
++                WHERE m >= %s AND amount >= 1073741824 ORDER BY host,amount DESC,m
++            """,[prior,stop,*args,start]).fetchall()
++            ctx['meters'] = db.execute("""
++              SELECT DISTINCT ON (host) host,occurred_at,details->>'STATE',details->>'DROPPED',details->>'LOST'
++              FROM public.agent_events WHERE event_type='NET_METER' AND occurred_at >= %s AND occurred_at < %s
++            """+(' AND lower(host)=lower(%s)' if f['host'] else '')+
++                ' ORDER BY host,occurred_at DESC,id DESC',[start,stop]+([f['host']] if f['host'] else [])).fetchall()
++            ctx['cloud'] = []
++            if any(t[:2]==('public','web_history') for t in tables):
++                ctx['cloud'] = db.execute("""
++                    SELECT w.computer,c.service,w.domain,max(w.occurred_at),count(*)
++                    FROM public.web_history w JOIN public.cloud_services c ON
++                      w.domain=c.domain OR right(w.domain,length(c.domain)+1)='.'||c.domain
++                    WHERE w.occurred_at >= %s AND w.occurred_at < %s AND w.source='dns'
++                    """+(' AND lower(w.computer)=lower(%s)' if f['host'] else '')+
++                    ' GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 100',
++                    [start,stop]+([f['host']] if f['host'] else [])).fetchall()
++    except (errors.UndefinedTable,errors.InsufficientPrivilege):
++        ctx['notice']='Проверьте установку outbound.sql и права чтения endy_reader.'
++    except errors.QueryCanceled:
++        ctx['notice']='Запрос занял более 30 секунд. Уточните ПК или приложение.'
++    return render_template('index.html',**ctx)
+diff --git a/browser/templates/index.html b/browser/templates/index.html
+index dcb5fa9..236812a 100644
+--- a/browser/templates/index.html
++++ b/browser/templates/index.html
+@@ -19,6 +19,7 @@
+           <li><a href="{{ url_for('index', view='investigation') }}" {% if investigation %}aria-current="page"{% endif %}>Расследование событий</a></li>
+           <li><a href="{{ url_for('index', view='input-activity') }}" {% if input_view %}aria-current="page"{% endif %}>Активность пользователей</a></li>
+           <li><a href="{{ url_for('index', view='web-history') }}" {% if web_view %}aria-current="page"{% endif %}>История посещения сайтов</a></li>
++          <li><a href="{{ url_for('index', view='outbound') }}" {% if outbound_view %}aria-current="page"{% endif %}>Контроль утечек данных</a></li>
+           <li>
+             <a href="{{ url_for('index') }}" {% if timeline %}aria-current="page"{% endif %}>Все события</a>
+             {% for schema, table, oid in tables if schema == 'public' and table == 'Processlifetimes' %}
+@@ -58,6 +59,8 @@
+         <h1>База данных недоступна</h1>
+         <p role="alert">{{ error }}</p>
+         <a class="button" href="{{ url_for('index') }}">Повторить</a>
++      {% elif outbound_view %}
++        {% include "outbound.html" %}
+       {% elif web_view %}
+         {% include "web_history.html" %}
+       {% elif input_view %}
+diff --git a/browser/templates/operations.html b/browser/templates/operations.html
+index a57ce4e..dbda399 100644
+--- a/browser/templates/operations.html
++++ b/browser/templates/operations.html
+@@ -14,6 +14,7 @@
+       <a class="button" href="{{ url_for('index') }}">Просмотр таблиц</a>
+       <a class="button" href="{{ url_for('index', view='input-activity') }}">Активность пользователей</a>
+       <a class="button" href="{{ url_for('index', view='web-history') }}">История посещения сайтов</a>
++      <a class="button" href="{{ url_for('index', view='outbound') }}">Контроль утечек данных</a>
+       {% if admin_configured and not admin_page %}
+         <a class="button" href="{{ url_for('admin_operations') }}">Администрирование</a>
+       {% elif admin_page %}
+diff --git a/browser/templates/outbound.html b/browser/templates/outbound.html
+new file mode 100644
+index 0000000..690a128
+--- /dev/null
++++ b/browser/templates/outbound.html
+@@ -0,0 +1,47 @@
++{% macro volume(n) -%}
++{% if n>=1073741824 %}{{ '%.2f'|format(n/1073741824) }} ГиБ{% elif n>=1048576 %}{{ '%.2f'|format(n/1048576) }} МиБ{% elif n>=1024 %}{{ '%.1f'|format(n/1024) }} КиБ{% else %}{{ n }} Б{% endif %}
++{%- endmacro %}
++<h1>Контроль утечек данных</h1>
++<form class="web-filters">
++  <input type="hidden" name="view" value="outbound">
++  <label>Дата · UTC+3<input type="date" name="day" value="{{ f.day }}"></label>
++  {% for key,label in [('host','Компьютер'),('process_name','Процесс'),('destination_ip','IP назначения')] %}
++  <label>{{ label }}<input name="{{ key }}" value="{{ f[key] }}" placeholder="Точное значение"></label>
++  {% endfor %}
++  <button>Показать</button><button name="download" value="csv">Скачать CSV</button>
++  <a href="{{ url_for('index',view='outbound') }}">Сбросить</a>
++</form>
++{% if notice %}<p role="alert">{{ notice }}</p>{% else %}
++<p>Исходящие данные TCP и UDP по событиям Windows ETW, включая локальную сеть. Объём включает служебный трафик. Содержимое и имена файлов неизвестны.</p>
++{% if not rows and page==1 %}
++<p role="alert">Нет измерений по фильтру. Проверьте дату, ПК и опцию Measure outbound в агенте. Старые записи подключений не содержат объём.</p>
++{% else %}
++<h2>Отправлено · {{ volume(total) }}</h2>
++<div class="web-bars">{% for h in range(24) %}
++<label><span>{{ '%02d'|format(h) }}</span><meter min="0" max="{{ peak }}" value="{{ hours.get(h,0) }}"></meter><span>{{ volume(hours[h]) if h in hours else '—' }}</span></label>
++{% endfor %}</div>
++{% endif %}
++<h2>Проверить · {{ alerts|length }}</h2>
++<p>Максимум за 10 минут по каждому ПК от 1 ГиБ, с учётом фильтров и исключением доверенных IP. Возможны резервные копии и обычная синхронизация.</p>
++{% for pc,ts,n in alerts %}<p><a href="{{ url_for('index',view='outbound',day=f.day,host=pc) }}">{{ pc }}</a> · до {{ ts.strftime('%H:%M') }} включительно · <b>{{ volume(n) }}</b></p>{% endfor %}
++<div class="web-filters">{% for title,items in ranking if items %}
++<details open><summary>{{ title }} · топ 20</summary><ol>{% for item,n in items %}<li>{{ item or 'Неизвестно' }} · {{ volume(n) }}</li>{% endfor %}</ol></details>
++{% endfor %}</div>
++<details open><summary>Состояние агентов · последнее за день по ПК</summary>
++{% for pc,ts,state,drops,lost in meters %}<p>{{ pc }} · {{ ts.strftime('%H:%M:%S') }} · {{ state }} · пропуски за интервал {{ drops }} · потери ETW с запуска {{ lost or '—' }}</p>
++{% else %}<p>Нет отчётов NET_METER. Проверьте обновление агента, права администратора и доставку событий.</p>{% endfor %}</details>
++<details open><summary>Облачные сервисы · DNS · последние 100 сочетаний ПК и домена</summary>
++<p>Для этого раздела действуют фильтры даты и ПК. Запрос DNS не подтверждает передачу данных на этот домен.</p>
++{% for pc,service,domain,ts,count in cloud %}<p>{{ ts.strftime('%H:%M') }} · {{ pc }} · {{ service }} · {{ domain }} · {{ count }}</p>
++{% else %}<p>Нет совпадений. Источник DNS подключается отдельно от ETW.</p>{% endfor %}</details>
++<h2>Передачи по минутам</h2>
++<div class="web-filters">
++{% if page>1 %}<a href="{{ url_for('index',page=page-1,**f) }}">← Назад</a>{% endif %}
++Страница {{ page }}
++{% if rows|length>100 %}<a href="{{ url_for('index',page=page+1,**f) }}">Далее →</a>{% endif %}
++</div>
++<div class="web-scroll"><table><thead><tr><th>UTC+3</th><th>ПК</th><th>Процесс · PID</th><th>Путь</th><th>Протокол</th><th>IP</th><th>Порт</th><th>Отправлено</th></tr></thead><tbody>
++{% for ts,pc,app,pid,path,proto,ip,port,n in rows[:100] %}
++<tr><td>{{ ts.strftime('%H:%M') }}</td><td>{{ pc }}</td><td>{{ app or '—' }} · {{ pid }}</td><td>{{ path or '—' }}</td><td>{{ proto }}</td><td>{{ ip }}</td><td>{{ port }}</td><td title="{{ n }} Б">{{ volume(n) }}</td></tr>
++{% endfor %}</tbody></table></div>
++{% endif %}
+diff --git a/ingestion/maintenance/outbound.sql b/ingestion/maintenance/outbound.sql
+new file mode 100644
+index 0000000..20332d0
+--- /dev/null
++++ b/ingestion/maintenance/outbound.sql
+@@ -0,0 +1,18 @@
++-- Run with psql outside a transaction. No changes to receiver or raw records.
++CREATE INDEX CONCURRENTLY IF NOT EXISTS endy_sent_time ON public.agent_events(occurred_at,host)
++ WHERE event_type IN ('NET_SENT','NET_METER');
++CREATE OR REPLACE VIEW public.network_flows AS
++SELECT id,occurred_at,host,process_id,process_name,executable,protocol,destination_ip,destination_port,
++ CASE WHEN details->>'SENT_BYTES' ~ '^[0-9]{1,18}$' THEN (details->>'SENT_BYTES')::bigint END AS sent
++FROM public.agent_events WHERE event_type='NET_SENT';
++CREATE TABLE IF NOT EXISTS public.cloud_services(domain text PRIMARY KEY, service text NOT NULL);
++INSERT INTO public.cloud_services VALUES
++ ('drive.google.com','Google Drive'),('drive.usercontent.google.com','Google Drive'),
++ ('onedrive.live.com','OneDrive'),('1drv.com','OneDrive'),('sharepoint.com','SharePoint / OneDrive'),
++ ('dropbox.com','Dropbox'),('dropboxapi.com','Dropbox'),('dropboxusercontent.com','Dropbox'),
++ ('mega.nz','MEGA'),('mega.co.nz','MEGA'),('disk.yandex.ru','Яндекс Диск'),
++ ('cloud.mail.ru','Облако Mail'),('wetransfer.com','WeTransfer'),('transfer.sh','transfer.sh'),
++ ('telegram.org','Telegram'),('discord.com','Discord'),('github.com','GitHub'),('gitlab.com','GitLab')
++ ON CONFLICT DO NOTHING;
++CREATE TABLE IF NOT EXISTS public.trusted_destinations(ip text PRIMARY KEY, reason text NOT NULL);
++GRANT SELECT ON public.network_flows,public.cloud_services,public.trusted_destinations TO endy_reader;
