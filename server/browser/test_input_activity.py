@@ -30,6 +30,7 @@ def test_input_activity():
 
             assert client.get('/?view=input-activity').status_code == 401
             assert 'нет доступа' in view()
+            assert "view=input-activity" in view() and "Активность пользователей" in view()
             with psycopg.connect(server.get_uri(), autocommit=True) as db:
                 create_events_table(db)
                 db.execute(SETUP)

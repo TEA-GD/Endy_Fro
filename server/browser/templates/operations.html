@@ -12,6 +12,7 @@
     <a class="brand" href="{{ url_for('operations') }}">GD426-Мечта <span>Управление</span></a>
     <nav class="top-nav" aria-label="Портал">
       <a class="button" href="{{ url_for('index') }}">Просмотр таблиц</a>
+      <a class="button" href="{{ url_for('index', view='input-activity') }}">Активность пользователей</a>
       {% if admin_configured and not admin_page %}
         <a class="button" href="{{ url_for('admin_operations') }}">Администрирование</a>
       {% elif admin_page %}
