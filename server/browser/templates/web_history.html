@@ -1,0 +1,38 @@
+<h1>История посещения сайтов</h1>
+{% if notice %}<p role="alert">{{ notice }}</p>{% else %}
+<form class="web-filters" method="get">
+  <input type="hidden" name="view" value="web-history">
+  <label>Дата<input type="date" name="day" value="{{ f.day }}"></label>
+  {% for key,title,options in [('period','Период',periods),('source','Источник',sources)] %}
+  <label>{{ title }}<select name="{{ key }}">
+    {% if key=='source' %}<option value="">Все</option>{% endif %}
+    {% for val,name in options.items() %}<option value="{{ val }}" {% if val==f[key] %}selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select></label>
+  {% endfor %}
+  {% for key,title in [('computer','Компьютер / IP'),('account','Пользователь'),('domain','Домен')] %}
+  <label>{{ title }}<input name="{{ key }}" value="{{ f[key] }}" placeholder="Точное значение"></label>
+  {% endfor %}
+  <button>Показать</button><button name="download" value="csv">Скачать CSV</button>
+  <a href="{{ url_for('index',view='web-history') }}">Сбросить</a>
+</form>
+<h2>{{ first }} — {{ last }} · UTC+3</h2>
+<p>Запросы DNS и прокси могут выполняться в фоне. Посещения учитываются только по данным браузера.</p>
+<div class="web-filters">{% for key,n in totals.items() %}<strong>{{ sources[key] }} · {{ n }}</strong>{% endfor %}</div>
+{% if total %}
+<h3>Все записи по {{ 'часам' if f.period=='day' else 'дням месяца' }}</h3>
+<div class="web-bars">{% for label,n in bars.items() %}
+<label>{{ '%02d'|format(label) }}<meter min="0" max="{{ peak }}" value="{{ n }}"></meter>{{ n }}</label>
+{% endfor %}</div>
+{% for title,items in [('Самые посещаемые сайты',top),('Частые запросы DNS и прокси',requests_top)] %}
+{% if items %}<h3>{{ title }}</h3><ol>{% for domain,n in items %}<li>{{ domain }} · <b>{{ n }}</b></li>{% endfor %}</ol>{% endif %}
+{% endfor %}
+<h3>Журнал · {{ total }}</h3>
+<div class="web-filters">
+{% if page>1 %}<a href="{{ url_for('index',page=page-1,**f) }}">← Назад</a>{% endif %}
+Страница {{ page }}
+{% if page*100<total %}<a href="{{ url_for('index',page=page+1,**f) }}">Далее →</a>{% endif %}
+</div>
+<div class="web-scroll"><table><thead><tr><th>Время UTC+3</th><th>ПК / IP</th><th>Пользователь</th><th>Домен</th><th>Источник</th></tr></thead>
+<tbody>{% for ts,pc,user,domain,src in rows %}<tr><td>{{ ts.strftime('%d.%m.%Y %H:%M:%S') }}</td><td>{{ pc }}</td><td>{{ user or '—' }}</td><td>{{ domain }}</td><td>{{ sources[src] }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p>За выбранный период записей нет.</p>{% endif %}
+{% endif %}

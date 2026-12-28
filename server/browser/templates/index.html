@@ -18,6 +18,7 @@
         <ul>
           <li><a href="{{ url_for('index', view='investigation') }}" {% if investigation %}aria-current="page"{% endif %}>Расследование событий</a></li>
           <li><a href="{{ url_for('index', view='input-activity') }}" {% if input_view %}aria-current="page"{% endif %}>Активность пользователей</a></li>
+          <li><a href="{{ url_for('index', view='web-history') }}" {% if web_view %}aria-current="page"{% endif %}>История посещения сайтов</a></li>
           <li>
             <a href="{{ url_for('index') }}" {% if timeline %}aria-current="page"{% endif %}>Все события</a>
             {% for schema, table, oid in tables if schema == 'public' and table == 'Processlifetimes' %}
@@ -57,6 +58,8 @@
         <h1>База данных недоступна</h1>
         <p role="alert">{{ error }}</p>
         <a class="button" href="{{ url_for('index') }}">Повторить</a>
+      {% elif web_view %}
+        {% include "web_history.html" %}
       {% elif input_view %}
         {% include "input_activity.html" %}
       {% elif investigation %}

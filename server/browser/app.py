@@ -23,6 +23,7 @@ from device_events import RECENT_PER_SOURCE, history_summary, event_counts, even
 from ip_timeline import ip_view
 from investigation import investigation
 from input_activity import activity_view
+from web_history import web_report
 from process_timeline import REPORT_TZ, day_bounds, event_strip, process_lines
 from parser_schedules import INTERVALS, PARSERS, schedule_db
 from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
@@ -287,6 +288,8 @@ def create_app():
             connection.execute("SET LOCAL TIME ZONE 'Etc/GMT-3'")
             tables = connection.execute(CATALOG).fetchall()
             database = connection.info.dbname
+            if table is None and request.args.get("view") == "web-history":
+                return web_report(connection, tables, database, page, download, csv_download)
             if table is None and request.args.get("view") == "input-activity":
                 return activity_view(connection, tables, database)
             if table is None and request.args.get("view") == "investigation":

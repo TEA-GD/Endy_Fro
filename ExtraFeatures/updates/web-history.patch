@@ -1,0 +1,273 @@
+diff --git a/browser/app.py b/browser/app.py
+index 4830c2c..aae1cbd 100644
+--- a/browser/app.py
++++ b/browser/app.py
+@@ -23,6 +23,7 @@ from device_events import RECENT_PER_SOURCE, history_summary, event_counts, even
+ from ip_timeline import ip_view
+ from investigation import investigation
+ from input_activity import activity_view
++from web_history import web_report
+ from process_timeline import REPORT_TZ, day_bounds, event_strip, process_lines
+ from parser_schedules import INTERVALS, PARSERS, schedule_db
+ from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
+@@ -287,6 +288,8 @@ def create_app():
+             connection.execute("SET LOCAL TIME ZONE 'Etc/GMT-3'")
+             tables = connection.execute(CATALOG).fetchall()
+             database = connection.info.dbname
++            if table is None and request.args.get("view") == "web-history":
++                return web_report(connection, tables, database, page, download, csv_download)
+             if table is None and request.args.get("view") == "input-activity":
+                 return activity_view(connection, tables, database)
+             if table is None and request.args.get("view") == "investigation":
+diff --git a/browser/static/browser.css b/browser/static/browser.css
+index f9f5a95..34cc16b 100644
+--- a/browser/static/browser.css
++++ b/browser/static/browser.css
+@@ -152,3 +152,10 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
+ .input-1 { background: #c6efd8; color: #08472c; font-weight: bold; }
+ .input-0 { background: #e6edf4; color: #27374a; }
+ .input-missing { color: var(--quiet); }
++
++.web-filters {display:flex; flex-wrap:wrap; align-items:end; gap:1rem; margin:1rem 0}
++.web-filters label {display:grid; gap:.35rem}
++.web-bars {display:grid; grid-template-columns:repeat(auto-fit,minmax(14rem,1fr)); gap:.6rem 2rem}
++.web-bars label {display:grid; grid-template-columns:2em 1fr 4em; align-items:center; font-variant-numeric:tabular-nums}
++.web-bars meter {width:95%; height:1.2rem}
++.web-scroll {overflow:auto}
+diff --git a/browser/templates/index.html b/browser/templates/index.html
+index 570e0ed..dcb5fa9 100644
+--- a/browser/templates/index.html
++++ b/browser/templates/index.html
+@@ -18,6 +18,7 @@
+         <ul>
+           <li><a href="{{ url_for('index', view='investigation') }}" {% if investigation %}aria-current="page"{% endif %}>Расследование событий</a></li>
+           <li><a href="{{ url_for('index', view='input-activity') }}" {% if input_view %}aria-current="page"{% endif %}>Активность пользователей</a></li>
++          <li><a href="{{ url_for('index', view='web-history') }}" {% if web_view %}aria-current="page"{% endif %}>История посещения сайтов</a></li>
+           <li>
+             <a href="{{ url_for('index') }}" {% if timeline %}aria-current="page"{% endif %}>Все события</a>
+             {% for schema, table, oid in tables if schema == 'public' and table == 'Processlifetimes' %}
+@@ -57,6 +58,8 @@
+         <h1>База данных недоступна</h1>
+         <p role="alert">{{ error }}</p>
+         <a class="button" href="{{ url_for('index') }}">Повторить</a>
++      {% elif web_view %}
++        {% include "web_history.html" %}
+       {% elif input_view %}
+         {% include "input_activity.html" %}
+       {% elif investigation %}
+diff --git a/browser/templates/operations.html b/browser/templates/operations.html
+index 7d8c863..a57ce4e 100644
+--- a/browser/templates/operations.html
++++ b/browser/templates/operations.html
+@@ -13,6 +13,7 @@
+     <nav class="top-nav" aria-label="Портал">
+       <a class="button" href="{{ url_for('index') }}">Просмотр таблиц</a>
+       <a class="button" href="{{ url_for('index', view='input-activity') }}">Активность пользователей</a>
++      <a class="button" href="{{ url_for('index', view='web-history') }}">История посещения сайтов</a>
+       {% if admin_configured and not admin_page %}
+         <a class="button" href="{{ url_for('admin_operations') }}">Администрирование</a>
+       {% elif admin_page %}
+diff --git a/browser/templates/web_history.html b/browser/templates/web_history.html
+new file mode 100644
+index 0000000..2f35111
+--- /dev/null
++++ b/browser/templates/web_history.html
+@@ -0,0 +1,38 @@
++<h1>История посещения сайтов</h1>
++{% if notice %}<p role="alert">{{ notice }}</p>{% else %}
++<form class="web-filters" method="get">
++  <input type="hidden" name="view" value="web-history">
++  <label>Дата<input type="date" name="day" value="{{ f.day }}"></label>
++  {% for key,title,options in [('period','Период',periods),('source','Источник',sources)] %}
++  <label>{{ title }}<select name="{{ key }}">
++    {% if key=='source' %}<option value="">Все</option>{% endif %}
++    {% for val,name in options.items() %}<option value="{{ val }}" {% if val==f[key] %}selected{% endif %}>{{ name }}</option>{% endfor %}
++  </select></label>
++  {% endfor %}
++  {% for key,title in [('computer','Компьютер / IP'),('account','Пользователь'),('domain','Домен')] %}
++  <label>{{ title }}<input name="{{ key }}" value="{{ f[key] }}" placeholder="Точное значение"></label>
++  {% endfor %}
++  <button>Показать</button><button name="download" value="csv">Скачать CSV</button>
++  <a href="{{ url_for('index',view='web-history') }}">Сбросить</a>
++</form>
++<h2>{{ first }} — {{ last }} · UTC+3</h2>
++<p>Запросы DNS и прокси могут выполняться в фоне. Посещения учитываются только по данным браузера.</p>
++<div class="web-filters">{% for key,n in totals.items() %}<strong>{{ sources[key] }} · {{ n }}</strong>{% endfor %}</div>
++{% if total %}
++<h3>Все записи по {{ 'часам' if f.period=='day' else 'дням месяца' }}</h3>
++<div class="web-bars">{% for label,n in bars.items() %}
++<label>{{ '%02d'|format(label) }}<meter min="0" max="{{ peak }}" value="{{ n }}"></meter>{{ n }}</label>
++{% endfor %}</div>
++{% for title,items in [('Самые посещаемые сайты',top),('Частые запросы DNS и прокси',requests_top)] %}
++{% if items %}<h3>{{ title }}</h3><ol>{% for domain,n in items %}<li>{{ domain }} · <b>{{ n }}</b></li>{% endfor %}</ol>{% endif %}
++{% endfor %}
++<h3>Журнал · {{ total }}</h3>
++<div class="web-filters">
++{% if page>1 %}<a href="{{ url_for('index',page=page-1,**f) }}">← Назад</a>{% endif %}
++Страница {{ page }}
++{% if page*100<total %}<a href="{{ url_for('index',page=page+1,**f) }}">Далее →</a>{% endif %}
++</div>
++<div class="web-scroll"><table><thead><tr><th>Время UTC+3</th><th>ПК / IP</th><th>Пользователь</th><th>Домен</th><th>Источник</th></tr></thead>
++<tbody>{% for ts,pc,user,domain,src in rows %}<tr><td>{{ ts.strftime('%d.%m.%Y %H:%M:%S') }}</td><td>{{ pc }}</td><td>{{ user or '—' }}</td><td>{{ domain }}</td><td>{{ sources[src] }}</td></tr>{% endfor %}</tbody></table></div>
++{% else %}<p>За выбранный период записей нет.</p>{% endif %}
++{% endif %}
+diff --git a/browser/web_history.py b/browser/web_history.py
+new file mode 100644
+index 0000000..a399c6b
+--- /dev/null
++++ b/browser/web_history.py
+@@ -0,0 +1,71 @@
++from datetime import datetime, date, timedelta
++from flask import abort, render_template, request
++from psycopg import errors
++from process_timeline import REPORT_TZ
++
++SOURCES = {'browser':'Посещения', 'dns':'DNS', 'proxy':'Прокси'}
++PERIODS = {'day':'День', 'week':'Неделя', 'month':'Месяц'}
++
++
++def web_report(db, tables, database, page, download, export):
++    period = request.args.get('period','day')
++    source = request.args.get('source','')
++    if period not in PERIODS or (source and source not in SOURCES):
++        abort(400)
++    try:
++        day = date.fromisoformat(request.args.get('day') or datetime.now(REPORT_TZ).date().isoformat())
++        first = day
++        if period == 'week':
++            first -= timedelta(days=day.weekday())
++        if period == 'month':
++            first = day.replace(day=1)
++        end = ((first + timedelta(days=32)).replace(day=1) if period == 'month'
++               else first + timedelta(days=7 if period == 'week' else 1))
++    except (ValueError, OverflowError):
++        abort(400)
++    filters = dict(view='web-history', period=period, day=day.isoformat(), source=source)
++    where = ' FROM public.web_history WHERE occurred_at >= %s AND occurred_at < %s'
++    params = [first,end]
++    for field in ('computer','account','domain'):
++        value = request.args.get(field,'').strip()
++        if len(value)>255 or '\x00' in value:
++            abort(400)
++        filters[field] = value
++        if value:
++            where += f' AND lower({field})=lower(%s)'
++            params.append(value)
++    if source:
++        where += ' AND source=%s'
++        params.append(source)
++    ctx = dict(web_view=True,tables=tables,database=database,f=filters,sources=SOURCES,
++               periods=PERIODS,page=page,first=first,last=end-timedelta(days=1))
++    if not any(t[:2] == ('public','web_history') for t in tables):
++        ctx['notice'] = 'Проверьте таблицу public.web_history и права чтения.'
++    else:
++        try:
++            with db.transaction():
++                db.execute("SET LOCAL statement_timeout = '60s'")
++                query = ('SELECT occurred_at,computer,account,domain,source' + where
++                         + ' ORDER BY occurred_at DESC,id DESC')
++                if download:
++                    return export(db,query,params,['occurred_at','computer','account','domain','source'],
++                                  f'web-{first}.csv')
++                rows = db.execute(query+' LIMIT 100 OFFSET %s',params+[(page-1)*100]).fetchall()
++                unit = 'hour' if period=='day' else 'day'
++                counts = db.execute(f'SELECT extract({unit} from occurred_at)::int,source,count(*)'
++                                    +where+' GROUP BY 1,2',params).fetchall()
++                totals = dict.fromkeys(SOURCES,0)
++                bars = dict.fromkeys(range(24) if unit=='hour' else
++                                     [(first+timedelta(days=i)).day for i in range((end-first).days)],0)
++                for bucket,kind,n in counts:
++                    bars[bucket] += n
++                    totals[kind] += n
++                top = db.execute("SELECT domain,count(*)"+where+
++                                 " AND source='browser' GROUP BY domain ORDER BY 2 DESC,1 LIMIT 10",params).fetchall()
++                requests = db.execute("SELECT domain,count(*)"+where+
++                                      " AND source<>'browser' GROUP BY domain ORDER BY 2 DESC,1 LIMIT 10",params).fetchall()
++                ctx.update(rows=rows,totals=totals,total=sum(totals.values()),bars=bars,
++                           peak=max(bars.values()) or 1,top=top,requests_top=requests)
++        except errors.QueryCanceled:
++            ctx['notice'] = 'Запрос занял слишком много времени. Выберите день или конкретный ПК.'
++    return render_template('index.html',**ctx)
+diff --git a/ingestion/import_web.py b/ingestion/import_web.py
+new file mode 100644
+index 0000000..414de61
+--- /dev/null
++++ b/ingestion/import_web.py
+@@ -0,0 +1,54 @@
++"""Normalize approved web logs to a stream for psql. No raw URLs accepted."""
++import argparse
++import csv
++from datetime import datetime, timezone
++import hashlib
++import ipaddress
++import json
++import re
++import sys
++
++
++def dns_rows(lines):
++    # dnsmasq with ISO timestamps including offset, optionally log-queries=extra
++    for line in lines:
++        match = re.search(r'query\[(?:A|AAAA)\] (\S+) from (\S+)', line)
++        if match:
++            yield line.split()[0], str(ipaddress.ip_address(match[2])), '', match[1], 'dns'
++
++
++def normalize(row):
++    stamp, pc, user, domain, source = row
++    dt = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
++    if not dt.tzinfo or source not in ('browser', 'dns', 'proxy'):
++        raise ValueError
++    domain = domain.lower().rstrip('.').encode('idna').decode('ascii')
++    if len(domain) > 253 or not all(re.fullmatch('[a-z0-9-]{1,63}', x) for x in domain.split('.')):
++        raise ValueError
++    if not pc.strip() or any(len(v)>255 or not v.isprintable() for v in (pc,user)):
++        raise ValueError
++    return dt.astimezone(timezone.utc).isoformat(), pc.strip(), user.strip(), domain, source
++
++
++def convert(stream, dns=False):
++    rows = dns_rows(stream) if dns else csv.reader(stream, strict=True)
++    if not dns and next(rows, None) != ['occurred_at','computer','account','domain','source']:
++        raise SystemExit('Invalid CSV header')
++    writer = csv.writer(sys.stdout)
++    print('BEGIN; CREATE TEMP TABLE incoming (occurred_at timestamptz, computer text, account text, domain text, source text, event_key text) ON COMMIT DROP;')
++    print('COPY incoming FROM STDIN WITH (FORMAT csv);')
++    for i, row in enumerate(rows,1):
++        try:
++            values = normalize(row)
++        except (ValueError, UnicodeError):
++            raise SystemExit(f'Invalid web record {i}, expected ISO timestamp with offset and domain only') from None
++        key = hashlib.sha256(json.dumps(values).encode()).hexdigest()
++        writer.writerow((*values,key))
++    print(r'\.')
++    print('INSERT INTO public.web_history (occurred_at,computer,account,domain,source,event_key) SELECT * FROM incoming ON CONFLICT (event_key) DO NOTHING; COMMIT;')
++
++
++if __name__ == '__main__':
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('--dnsmasq', action='store_true')
++    convert(sys.stdin, parser.parse_args().dnsmasq)
+diff --git a/ingestion/maintenance/web-history.sql b/ingestion/maintenance/web-history.sql
+new file mode 100644
+index 0000000..eb852e8
+--- /dev/null
++++ b/ingestion/maintenance/web-history.sql
+@@ -0,0 +1,17 @@
++BEGIN;
++CREATE TABLE IF NOT EXISTS public.web_history (
++ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++ occurred_at timestamptz NOT NULL,
++ computer varchar(255) NOT NULL CHECK (computer <> ''),
++ account varchar(255),
++ domain varchar(253) NOT NULL CHECK (domain ~ '^[a-z0-9-]+([.][a-z0-9-]+)*$'),
++ source text NOT NULL CHECK (source IN ('browser','proxy','dns')),
++ event_key varchar(64) NOT NULL UNIQUE
++);
++CREATE INDEX IF NOT EXISTS web_time ON public.web_history(occurred_at DESC,id DESC);
++CREATE INDEX IF NOT EXISTS web_pc ON public.web_history(lower(computer),occurred_at);
++CREATE INDEX IF NOT EXISTS web_account ON public.web_history(lower(account),occurred_at);
++CREATE INDEX IF NOT EXISTS web_domain ON public.web_history(domain,occurred_at);
++GRANT USAGE ON SCHEMA public TO endy_reader;
++GRANT SELECT ON public.web_history TO endy_reader;
++COMMIT;
