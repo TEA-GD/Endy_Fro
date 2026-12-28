@@ -1,5 +1,11 @@
 # Agent for GD426-Мечта
 
+## Downloads
+
+- [PC agent · Windows installer source (ZIP)](https://raw.githubusercontent.com/TEA-GD/Endy_Fro/reorganize/endy/EndPoint/downloads/PC-Agent.zip)
+
+**Windows x64** — Extract the PC agent ZIP. On a Windows build PC with the .NET 10 SDK, open `EndPoint` and double-click `Build-PC-Agent.cmd`. The script opens the output folder after a successful build. Copy `WatcherInstaller.exe` to the target PC and run it as administrator. Choose **Install / Update**. The self-contained installer needs no SDK on the target PC.
+
 This folder contains the Watcher Agent and Windows installer sources from
 the Listener `endy-agent` branch at commit `353245d`, together with the shared
 files required to build them from this repository.

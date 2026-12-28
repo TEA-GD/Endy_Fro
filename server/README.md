@@ -1,5 +1,9 @@
 # Endy server
 
+## Downloads
+
+- [Server (ZIP)](https://raw.githubusercontent.com/TEA-GD/Endy_Fro/reorganize/endy/server/downloads/server.zip)
+
 Run the linked instructions from this directory.
 
 1. [Install Endy and configure PostgreSQL ingestion](ingestion/README.md) for 2FA, Kaspersky and MikroTik.
