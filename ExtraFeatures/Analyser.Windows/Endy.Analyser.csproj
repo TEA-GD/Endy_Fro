@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableSourceLink>false</EnableSourceLink>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../analyser/sample-agent-events.csv" Link="sample-agent-events.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="parse_archive.py" Link="Parsers/parse_archive.py" TargetPath="Parsers/parse_archive.py"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../server/ingestion/cef.py;../../server/ingestion/KSCeventsparser.py;../../server/ingestion/mikrotik.py;../../server/ingestion/agent_archive.py;../../server/ingestion/agent_receiver.py;../../server/ingestion/EndyAgentEvents.py"
+          Link="Parsers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

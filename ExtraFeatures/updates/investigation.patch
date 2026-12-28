@@ -1,0 +1,256 @@
+diff --git a/browser/app.py b/browser/app.py
+index f98ce2b..9e5684b 100644
+--- a/browser/app.py
++++ b/browser/app.py
+@@ -21,6 +21,7 @@ from werkzeug.utils import secure_filename
+ 
+ from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
+ from ip_timeline import ip_view
++from investigation import investigation
+ from process_timeline import REPORT_TZ, day_bounds, event_strip, process_lines
+ from parser_schedules import INTERVALS, PARSERS, schedule_db
+ from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
+@@ -285,6 +286,8 @@ def create_app():
+             connection.execute("SET LOCAL TIME ZONE 'Etc/GMT-3'")
+             tables = connection.execute(CATALOG).fetchall()
+             database = connection.info.dbname
++            if table is None and request.args.get("view") == "investigation":
++                return investigation(connection, tables, database, VISIBLE_COLUMNS, csv_download)
+             if table is None and not download:
+                 computer = request.args.get("computer", "").strip()
+                 address = request.args.get("ip", "").strip()
+diff --git a/browser/investigation.py b/browser/investigation.py
+new file mode 100644
+index 0000000..b486243
+--- /dev/null
++++ b/browser/investigation.py
+@@ -0,0 +1,136 @@
++"""Read-only local-day investigation across Endy's original event tables."""
++from datetime import date, datetime, timedelta
++
++from flask import abort, render_template, request
++from psycopg import errors, sql
++
++from device_events import text_field
++from process_timeline import REPORT_TZ, day_bounds
++
++SOURCES = {"agent_events": "Агент", "2FA": "2FA", "ksc_events": "Kaspersky",
++           "mikrotik_events": "MikroTik", "endy_mail_log": "Почта"}
++SIZE = 250
++HEADERS = ("Время UTC+3", "Источник", "ID", "Узел", "Учётная запись",
++           "Событие", "Подробности", "Адрес", "Назначение")
++
++
++def source_query(table, columns):
++    def field(*names):
++        return text_field(columns, names)
++
++    mail = table == "endy_mail_log"
++    kind = field("event_type", "Тип события", "event_name", "event_code")
++    if mail:
++        kind = sql.SQL("CASE WHEN external THEN 'Внешнее письмо' ELSE 'Письмо' END")
++        info = sql.SQL("concat_ws(' ', sender, '→', recipients, nullif(files::text, '[]'))")
++    elif table == "agent_events":
++        info = sql.SQL("concat_ws(' · ', {}, {}, {}, {}, {}, {})").format(
++            field("process_name"), field("executable"), field("process_id"),
++            field("protocol"), field("message"), field("outcome"))
++    else:
++        info = sql.SQL("concat_ws(' · ', {}, {}, {}, {})").format(
++            field("outcome"), field("severity"), field("event_code"), field("message"))
++    return sql.SQL("""
++        SELECT {} AS ts, {}::text AS src, id, {} AS pc, {} AS account,
++               {} AS kind, {} AS info, {} AS addr,
++               concat_ws(' ', {}, {}) AS dest
++        FROM public.{}
++    """).format(sql.Identifier("logged_at" if mail else "occurred_at"), sql.Literal(SOURCES[table]),
++                field("endpoint_name", "shost", "host", "computer_name"),
++                field("recipients", "username", "Пользователь", "Имя пользователя",
++                      "duser", "suser", "account", "user_name"),
++                kind, info, field("endpoint_ip", "source_ip"),
++                field("destination_ip", "dst"), field("destination_port"), sql.Identifier(table))
++
++
++def investigation(db, tables, database, visible_columns, csv_download):
++    args = request.args
++    yesterday = datetime.now(REPORT_TZ).date() - timedelta(days=1)
++    try:
++        day = date.fromisoformat(args.get("day") or str(yesterday))
++        start, end = day_bounds(day)
++    except (ValueError, OverflowError):
++        abort(400)
++    hour = args.get("hour", "")
++    if hour:
++        if hour not in {str(i) for i in range(24)}:
++            abort(400)
++        start += timedelta(hours=int(hour))
++        end = start + timedelta(hours=1)
++    choice = args.get("source", "")
++    host, term = (args.get(k, "").strip() for k in ("computer", "q"))
++    if choice and choice not in SOURCES or len(host) > 200 or "\x00" in host:
++        abort(400)
++    params = dict(start=start, end=end, host=host, term=term, take=SIZE+1)
++    export = args.get("export") == "csv"
++    cursor = args.get("after") if not export else None
++    if cursor:
++        try:
++            stamp, label, number = cursor.split("|")
++            at = datetime.fromisoformat(stamp)
++            if (at.tzinfo is None or not start <= at < end or label not in SOURCES.values()
++                    or not 0 < int(number) < 2**63):
++                abort(400)
++            params.update(at=at, label=label, number=int(number))
++        except (ValueError, OverflowError):
++            abort(400)
++
++    context = dict(investigation=True, tables=tables, database=database, day=day,
++                   yesterday=yesterday, sources=SOURCES, choice=choice, host=host,
++                   search=term, hour=hour, links=dict(hour=hour, view="investigation", day=day, computer=host,
++                                           source=choice, q=term))
++    queries, missing = [], []
++    oids = {t: oid for schema, t, oid in tables if schema == "public"}
++    for table, label in SOURCES.items():
++        if choice and choice != table:
++            continue
++        cols = dict(db.execute(visible_columns, (oids[table],))) if table in oids else {}
++        mail = table == "endy_mail_log"
++        if ("id" not in cols or not cols.get("logged_at" if mail else "occurred_at")
++                or mail and not {"external", "sender", "recipients", "files"} <= cols.keys()):
++            missing.append(label)
++            continue
++        query = sql.SQL("SELECT * FROM ({}) e WHERE ts >= %(start)s AND ts < %(end)s").format(
++            source_query(table, cols))
++        if host:
++            query += sql.SQL(" AND lower(pc) = lower(%(host)s)")
++        if term:
++            query += sql.SQL(""" AND strpos(lower(concat_ws(' ', pc, account, kind, info, addr, dest)),
++                                            lower(%(term)s)) > 0""")
++        queries.append(query)
++    context.update(missing=missing, rows=[], totals={})
++    if not queries:
++        return render_template("index.html", **context)
++
++    union = sql.SQL(" UNION ALL ")
++    order = sql.SQL(' ORDER BY ts, src COLLATE "C", id')
++    try:
++        with db.transaction():
++            db.execute("SET LOCAL statement_timeout = '20s'")
++            if export:
++                full = sql.SQL("SELECT * FROM ({}) all_events").format(union.join(queries))
++                return csv_download(db, full + order, params, HEADERS, f"investigation-{day}.csv")
++            if not cursor:
++                counts = union.join(sql.SQL("SELECT src, count(*), min(ts), max(ts), extract(hour FROM ts)::int FROM ({}) s GROUP BY src, 5")
++                                    .format(q) for q in queries)
++                hourly = [0] * 24
++                totals = context["totals"]
++                for src, count, first, last, h in db.execute(counts, params):
++                    hourly[h] += count
++                    n, a, b = totals.get(src, (0, first, last))
++                    totals[src] = (n + count, min(a, first), max(b, last))
++                context["hourly"] = hourly
++            after = sql.SQL(' AND (ts, src COLLATE "C", id) > (%(at)s, %(label)s, %(number)s)') if cursor else sql.SQL("")
++            limit = sql.SQL(" LIMIT %(take)s")
++            parts = union.join(sql.SQL("({})").format(q + after + order + limit) for q in queries)
++            page = sql.SQL("SELECT * FROM ({}) combined").format(parts) + order + limit
++            rows = db.execute(page, params).fetchall()
++            if len(rows) > SIZE:
++                rows.pop()
++                stamp, label, number = rows[-1][:3]
++                context["next_key"] = f"{stamp.isoformat()}|{label}|{number}"
++            context.update(rows=rows, continued=bool(cursor))
++    except errors.QueryCanceled:
++        context["timeout"] = True
++        return render_template("index.html", **context), 503
++    return render_template("index.html", **context)
+diff --git a/browser/templates/index.html b/browser/templates/index.html
+index 75f2fc9..eea3a16 100644
+--- a/browser/templates/index.html
++++ b/browser/templates/index.html
+@@ -16,6 +16,7 @@
+     <aside>
+       <nav aria-label="Обзор событий">
+         <ul>
++          <li><a href="{{ url_for('index', view='investigation') }}" {% if investigation %}aria-current="page"{% endif %}>Расследование событий</a></li
+           <li>
+             <a href="{{ url_for('index') }}" {% if timeline %}aria-current="page"{% endif %}>Все события</a>
+             {% for schema, table, oid in tables if schema == 'public' and table == 'Processlifetimes' %}
+@@ -55,6 +56,8 @@
+         <h1>База данных недоступна</h1>
+         <p role="alert">{{ error }}</p>
+         <a class="button" href="{{ url_for('index') }}">Повторить</a>
++      {% elif investigation %}
++        {% include "investigation.html" %}
+       {% elif ip_view %}
+         {% include "ip_timeline.html" %}
+       {% elif timeline %}
+diff --git a/browser/templates/investigation.html b/browser/templates/investigation.html
+new file mode 100644
+index 0000000..c992969
+--- /dev/null
++++ b/browser/templates/investigation.html
+@@ -0,0 +1,66 @@
++<h1>Расследование событий</h1>
++<form method="get" class="log-search archive-filters">
++  <input type="hidden" name="view" value="investigation">
++  <label>День · UTC+3 <input name="day" type="date" value="{{ day }}" required></label>
++  <label>Период <select name="hour"><option value="">За сутки</option>
++    {% for h in range(24) %}<option value="{{ h }}" {% if hour == h|string %}selected{% endif %}>{{ '%02d:00 – %02d:00'|format(h, h+1) }}</option>{% endfor %}
++  </select></label>
++  <label>Источник <select name="source"><option value="">Все источники</option>
++    {% for key, label in sources.items() %}<option value="{{ key }}" {% if choice == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
++  </select></label>
++  <label>Узел <input type="search" name="computer" value="{{ host }}" placeholder="Точное имя" maxlength="200"></label>
++  <label>Поиск <input type="search" name="q" value="{{ search }}" placeholder="Пользователь, IP, файл…" maxlength="200"></label>
++  <button class="button">Показать</button>
++  <a href="{{ url_for('index', view='investigation') }}">Вчера · {{ yesterday }}</a>
++</form>
++{% if missing %}<p role="alert">Нет доступа, таблицы или нужных полей: {{ missing|join(', ') }}. Эти источники исключены.</p>{% endif %}
++{% if timeout %}
++  <p role="alert">Превышено время запроса. Выберите один источник и повторите запрос.</p>
++{% elif not continued %}
++  <h2>{{ day }} · Событий {% if hour %}за час{% else %}за сутки{% endif %}: {{ totals.values()|map('first')|sum }}</h2>
++  {% if hourly and not hour %}
++    <details class="panel scroll">
++      <summary>События по часам · выберите час для просмотра</summary>
++      <table><thead><tr><th>Начало часа</th><th>Событий</th><th>Относительно пика</th></tr></thead><tbody>
++      {% for n in hourly %}
++        <tr><td><a href="{{ url_for('index', view='investigation', source=choice, day=day, computer=host, q=search, hour=loop.index0) }}">{{ '%02d:00'|format(loop.index0) }}</a></td>
++        <td>{{ n }}</td><td><meter min="0" max="{{ hourly|max or 1 }}" value="{{ n }}">{{ n }}</meter></td></tr>
++      {% endfor %}
++      </tbody></table>
++    </details>
++  {% endif %}
++  <div class="metrics">
++    {% for key, label in sources.items() if (not choice or key == choice) and label not in missing %}
++      {% set stat = totals.get(label) %}
++      <div><a href="{{ url_for('index', view='investigation', day=day, computer=host, q=search, source=key, hour=hour) }}">{{ label }}</a>
++        <strong>{{ stat[0] if stat else 0 }}</strong>
++        {% if stat %}<span>{{ stat[1].strftime('%H:%M:%S') }} – {{ stat[2].strftime('%H:%M:%S') }}</span>{% endif %}
++      </div>
++    {% endfor %}
++  </div>
++{% endif %}
++{% if not timeout %}
++<p class="secondary">Время почты — регистрация в Endy. Фильтр узла исключает записи без имени узла. Совпадение времени не доказывает связь событий.</p>
++<nav class="pagination">
++  {% if continued %}<a class="button" href="{{ url_for('index', **links) }}">К началу списка</a>{% endif %}
++  {% if rows %}<a class="button" href="{{ url_for('index', export='csv', **links) }}">CSV · все отобранные события</a>{% endif %}
++</nav>
++<div class="panel scroll">
++<table>
++  <thead><tr><th>Время UTC+3</th><th>Источник</th><th>Узел / IP</th><th>Учётная запись / получатель</th><th>Событие</th><th>Подробности</th></tr></thead>
++  <tbody>
++  {% for ts, src, number, pc, account, kind, info, addr, dest in rows %}
++    <tr data-record="{{ src }}-{{ number }}">
++      <td>{{ ts.strftime('%H:%M:%S.%f')[:-3] }}</td>
++      <td>{{ src }}<br><small>#{{ number }}</small></td>
++      <td>{% if pc %}<a href="{{ url_for('index', view='investigation', day=day, computer=pc) }}">{{ pc }}</a>{% endif %}{% if addr %}<br>{{ addr }}{% endif %}</td>
++      <td>{{ account or '—' }}</td>
++      <td>{{ kind or '—' }}{% if dest %}<br>→ {{ dest }}{% endif %}</td>
++      <td>{% if info and info|length > 240 %}<details><summary>{{ info[:160] }}…</summary>{{ info }}</details>{% else %}{{ info or '—' }}{% endif %}</td>
++    </tr>
++  {% else %}<tr><td colspan="6">Нет записей в доступных источниках по заданным условиям.</td></tr>{% endfor %}
++  </tbody>
++</table>
++</div>
++{% if next_key %}<nav class="pagination"><a class="button" href="{{ url_for('index', after=next_key, **links) }}">Следующие события →</a></nav>{% endif %}
++{% endif %}

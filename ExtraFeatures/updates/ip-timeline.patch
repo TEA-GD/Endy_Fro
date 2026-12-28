@@ -1,0 +1,218 @@
+diff --git a/browser/app.py b/browser/app.py
+index 1b0b7e9..b7cd4e6 100644
+--- a/browser/app.py
++++ b/browser/app.py
+@@ -20,6 +20,7 @@ from werkzeug.security import check_password_hash
+ from werkzeug.utils import secure_filename
+ 
+ from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
++from ip_timeline import ip_view
+ from process_timeline import day_bounds, process_lines
+ from parser_schedules import INTERVALS, PARSERS, schedule_db
+ from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
+@@ -292,6 +293,8 @@ def create_app():
+                 if (pc_history or host_search) and not computer.split(".", 1)[0]:
+                     abort(400, "Введите имя компьютера или его часть.")
+                 grouped = order == "device" and not pc_history
++                if view == "ip-timeline":
++                    return ip_view(connection, tables, database, page)
+                 if discover:
+                     identity_tables = [
+                         entry for entry in tables
+diff --git a/browser/ip_timeline.py b/browser/ip_timeline.py
+new file mode 100644
+index 0000000..bb02ddb
+--- /dev/null
++++ b/browser/ip_timeline.py
+@@ -0,0 +1,71 @@
++"""UTC daily remote TCP observations, scoped to the selected Watcher host."""
++
++from datetime import date, datetime, timezone
++
++import psycopg
++from flask import abort, render_template, request
++from process_timeline import day_bounds
++
++
++# A disconnection is evidence of disappearance, not an active connection.
++BASE = """
++    SELECT id, occurred_at AT TIME ZONE 'UTC' AS stamp, destination_ip AS peer,
++           destination_port AS port, source_ip, source_port, process_name, process_id,
++           event_type, CASE details->>'CONNECTION_DIRECTION'
++             WHEN 'incoming' THEN 'Входящее'
++             WHEN 'outgoing' THEN 'Исходящее'
++             ELSE 'Неизвестно' END AS direction
++    FROM public.agent_events
++    WHERE lower(host) = lower(%(host)s)
++      AND occurred_at >= %(start)s AND occurred_at < %(end)s
++      AND protocol = 'TCP' AND destination_ip IS NOT NULL
++      AND destination_ip NOT IN ('', '*', '::', '0.0.0.0')
++      AND event_type IN ('ACTIVE_AT_START','TCP_CONNECTED','TCP_SNAPSHOT','TCP_DISCONNECTED')
++"""
++SUMMARY = """
++    SELECT peer, port, direction, min(stamp), max(stamp),
++           count(*) FILTER (WHERE event_type = 'TCP_CONNECTED'),
++           array_agg(DISTINCT floor(extract(epoch FROM stamp::time) / 1800)::int)
++    FROM (""" + BASE + """) AS observations
++    WHERE event_type <> 'TCP_DISCONNECTED'
++    GROUP BY peer, port, direction
++    ORDER BY max(stamp) DESC, peer, port, direction
++"""
++DETAIL = """
++    SELECT stamp, event_type, direction, source_ip, source_port, port, process_name, process_id
++    FROM (""" + BASE + """) AS observations
++    WHERE peer = %(peer)s
++    ORDER BY stamp, id LIMIT 101 OFFSET %(offset)s
++"""
++
++
++def ip_view(connection, tables, database, page):
++    if not any(row[:2] == ("public", "agent_events") for row in tables):
++        abort(404)
++    host = request.args.get("computer", "").strip()
++    peer = request.args.get("peer", "").strip()
++    if any(len(value) > 200 or "\x00" in value for value in (host, peer)):
++        abort(400)
++    try:
++        raw = request.args.get("day")
++        day = date.fromisoformat(raw) if raw else datetime.now(timezone.utc).date()
++        start, end = day_bounds(day)
++    except (ValueError, OverflowError):
++        abort(400)
++    params = dict(host=host, start=start, end=end, peer=peer, offset=(page - 1) * 100)
++    rows, hosts, warning = [], [], None
++    try:
++        with connection.transaction():
++            if host:
++                rows = connection.execute(DETAIL if peer else SUMMARY, params).fetchall()
++            else:
++                hosts = connection.execute("""
++                    SELECT DISTINCT host FROM public.agent_events
++                    WHERE occurred_at >= %(start)s AND occurred_at < %(end)s ORDER BY host
++                """, params).fetchall()
++    except psycopg.errors.QueryCanceled:
++        warning = ("Запрос занял слишком много времени. Повторите попытку."
++                   if host else "Введите имя компьютера вручную.")
++    return render_template("index.html", tables=tables, database=database, ip_view=True,
++                           computer=host, day=day, peer=peer, ip_hosts=hosts, warning=warning,
++                           ip_rows=rows[:100] if peer else rows, page=page, has_next=len(rows)>100)
+diff --git a/browser/templates/device_events.html b/browser/templates/device_events.html
+index c3bd047..afce5dc 100644
+--- a/browser/templates/device_events.html
++++ b/browser/templates/device_events.html
+@@ -118,6 +118,9 @@
+   {% endif %}
+ </section>
+ <section id="observed-software" aria-labelledby="observed-software-title">
++  {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
++    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=date_from[:10] if date_from else none) }}">IP-подключения по времени</a>
++  {% endfor %}
+   <h2 id="observed-software-title">Замеченные программы</h2>
+   {% if software_limited %}
+     <p role="status">Неполный список программ. Учтены только {{ count_limit }} последних записей агента за выбранный период.</p>
+diff --git a/browser/templates/index.html b/browser/templates/index.html
+index b81eed9..75f2fc9 100644
+--- a/browser/templates/index.html
++++ b/browser/templates/index.html
+@@ -24,6 +24,12 @@
+                   {% if selected and selected[2] == oid %}aria-current="page"{% endif %}>Processlifetimes</a></li>
+               </ul>
+             {% endfor %}
++            {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
++              <ul class="event-subnav">
++                <li><a href="{{ url_for('index', view='ip-timeline', computer=process_host or computer or none, day=process_day or day or none) }}"
++                  {% if ip_view %}aria-current="page"{% endif %}>IP-подключения</a></li>
++              </ul>
++            {% endfor %}
+           </li>
+         </ul>
+       </nav>
+@@ -49,6 +55,8 @@
+         <h1>База данных недоступна</h1>
+         <p role="alert">{{ error }}</p>
+         <a class="button" href="{{ url_for('index') }}">Повторить</a>
++      {% elif ip_view %}
++        {% include "ip_timeline.html" %}
+       {% elif timeline %}
+         {% include "device_events.html" %}
+       {% elif selected %}
+diff --git a/browser/templates/ip_timeline.html b/browser/templates/ip_timeline.html
+new file mode 100644
+index 0000000..1987627
+--- /dev/null
++++ b/browser/templates/ip_timeline.html
+@@ -0,0 +1,60 @@
++<h1>IP-подключения{% if computer %} · {{ computer }}{% endif %}</h1>
++<form class="log-search archive-filters" method="get" action="{{ url_for('index') }}">
++  <input type="hidden" name="view" value="ip-timeline">
++  <label for="ip-host">Компьютер</label>
++  <input id="ip-host" type="search" list="ip-hosts" name="computer" maxlength="200" required value="{{ computer }}">
++  <datalist id="ip-hosts">{% for host in ip_hosts %}<option value="{{ host[0] }}">{% endfor %}</datalist>
++  <label for="ip-day">День (UTC)</label>
++  <input id="ip-day" name="day" type="date" value="{{ day }}" required>
++  <button class="button">Показать шкалу</button>
++</form>
++{% if warning %}<p role="alert">{{ warning }}</p>
++{% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
++{% elif peer %}
++  <h2>{{ peer }} · {{ day }} UTC</h2>
++  <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day) }}">Все IP-адреса</a>
++  <p>События TCP по всем портам этого адреса. Время указано по данным агента.</p>
++  {% set labels = {'TCP_CONNECTED':'Новое соединение','TCP_DISCONNECTED':'Больше не наблюдается','TCP_SNAPSHOT':'Снимок','ACTIVE_AT_START':'При запуске агента'} %}
++  <div class="panel scroll" tabindex="0" role="region" aria-label="События TCP">
++    <table>
++      <thead><tr><th>Время UTC</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>Удалённый порт</th><th>Процесс</th><th>PID</th></tr></thead>
++      <tbody>
++      {% for stamp, event, direction, local, local_port, port, program, pid in ip_rows %}
++        <tr><td>{{ stamp.strftime('%H:%M:%S.%f')[:-3] }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td><td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
++      {% else %}<tr><td colspan="8">Нет событий.</td></tr>{% endfor %}
++      </tbody>
++    </table>
++  </div>
++  <nav class="pagination">
++    {% if page > 1 %}<a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer, page=page-1) }}">Назад</a>{% endif %}
++    <span>Страница {{ page }}</span>
++    {% if has_next %}<a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer, page=page+1) }}">Далее</a>{% endif %}
++  </nav>
++{% elif ip_rows %}
++  <h2>TCP · {{ day }} UTC · Адресов: {{ ip_rows|map(attribute=0)|unique|list|length }}</h2>
++  <p>Синий блок — соединение наблюдалось в течение этих 30 минут. Серый — нет наблюдений. Направление определяет агент приблизительно.</p>
++  <p class="secondary">«Новые» учитывает только TCP_CONNECTED. Снимки и соединения при запуске агента не увеличивают счётчик. Нажмите IP-адрес для просмотра времени событий и процессов.</p>
++  <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала IP-подключений">
++    <table>
++      <thead><tr><th>Удалённый IP</th><th>Порт</th><th>Направление</th><th>Новые</th><th>
++        <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
++      </th></tr></thead>
++      <tbody>
++      {% for address, port, direction, first, last, count, slots in ip_rows %}
++        <tr>
++          <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address) }}">{{ address }}</a></td>
++          <td>{{ port or '—' }}</td><td>{{ direction }}</td><td>{{ count }}</td>
++          <td class="process-track-cell">
++            <div class="process-track" aria-hidden="true">
++              {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC"></span>{% endfor %}
++            </div>
++            <span class="process-evidence">Первое наблюдение: {{ first.strftime('%H:%M:%S') }} · Последнее: {{ last.strftime('%H:%M:%S') }}</span>
++          </td>
++        </tr>
++      {% endfor %}
++      </tbody>
++    </table>
++  </div>
++{% else %}
++  <p>За выбранный день нет наблюдений активных TCP-соединений. Проверьте имя компьютера и дату.</p>
++{% endif %}
+diff --git a/browser/templates/process_timeline.html b/browser/templates/process_timeline.html
+index dbb9233..bdcfef2 100644
+--- a/browser/templates/process_timeline.html
++++ b/browser/templates/process_timeline.html
+@@ -11,6 +11,9 @@
+   <button class="button" type="submit">Показать шкалу</button>
+ </form>
+ {% if process_host %}
++  {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
++    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=process_host, day=process_day) }}">IP-подключения за этот день</a>
++  {% endfor %}
+   <section aria-labelledby="process-timeline-title">
+     <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC</h2>
+     <p class="secondary">Показано процессов: {{ process_rows|length }}. Каждый запуск — отдельная строка. Короткие запуски между снимками могут отсутствовать.</p>

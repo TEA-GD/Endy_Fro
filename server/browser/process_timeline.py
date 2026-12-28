@@ -1,0 +1,61 @@
+"""Render daily process intervals based on recorded lifetime evidence."""
+
+from datetime import datetime, time, timedelta, timezone
+
+
+REPORT_TZ = timezone(timedelta(hours=3))
+
+
+def day_bounds(day):
+    start = datetime.combine(day, time.min, REPORT_TZ)
+    return start, start + timedelta(days=1)
+
+
+def process_lines(records, columns, day):
+    start, end = day_bounds(day)
+    step = timedelta(minutes=30)
+    lines = []
+    for values in records:
+        row = dict(zip(columns, values, strict=True))
+        launched = row["started_at"]
+        last_seen = row["last_seen_at"]
+        ended = row["ended_at"]
+        active_until = ended or last_seen
+        uncertain_until = row["first_missing_at"] or end
+        slots = []
+        for index in range(48):
+            left = start + index * step
+            right = left + step
+            overlaps = launched < right and active_until > left
+            instant = launched == active_until and left <= launched < right
+            if overlaps or instant:
+                slots.append("online")
+            elif not ended and active_until < right and uncertain_until > left:
+                slots.append("unknown")
+            else:
+                slots.append("offline")
+        lines.append({**row, "slots": slots})
+    return lines
+
+
+def event_strip(connection, host, day):
+    """Independent of the lifetime parser. Never infer runtime between samples."""
+    import psycopg
+    start, end = day_bounds(day)
+    try:
+        with connection.transaction():
+            rows = connection.execute("""
+                SELECT floor(extract(epoch FROM (occurred_at - %s::timestamptz))/1800)::int,
+                       count(*), max(occurred_at),
+                       max(occurred_at) FILTER (WHERE event_type = 'PROCESS_CONTEXT')
+                FROM public.agent_events
+                WHERE lower(host) = lower(%s) AND occurred_at >= %s AND occurred_at < %s
+                  AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
+                       OR event_type IN ('PROCESS_CONTEXT','PROCESS_START','PROCESS_EXIT'))
+                GROUP BY 1 ORDER BY 1
+            """, (start, host, start, end)).fetchall()
+    except psycopg.errors.QueryCanceled:
+        return {"timeout": True}
+    return {"counts": {slot: count for slot, count, _, _ in rows},
+            "latest": rows[-1][2] if rows else None,
+            "snapshot": max((r[3] for r in rows if r[3]), default=None)}

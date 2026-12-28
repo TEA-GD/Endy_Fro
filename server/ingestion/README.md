@@ -16,12 +16,12 @@ For remote PostgreSQL, set `LOG_ADMIN_DATABASE_URL` before installing Endy and `
 
 Set `ENDY_PREFIX` to an absolute path to choose a different installation location. Use the same prefix for both installers. Run the corresponding installer again to update Endy or 2FA. The database stays in PostgreSQL. The saved local connection contains the database and role names and does not contain a password.
 
-To prepare two independent bundles from the repository root:
+To prepare two independent bundles from the `server/` directory:
 
 ```bash
-git archive --format=tar.gz --output=endy-linux.tar.gz HEAD \
+git archive --format=tar.gz --output=endy-linux.tar.gz HEAD:server \
   ingestion/install-endy.sh ingestion/import_logs.py ingestion/requirements.txt
-git archive --format=tar.gz --output=endy-2fa-linux.tar.gz HEAD \
+git archive --format=tar.gz --output=endy-2fa-linux.tar.gz HEAD:server \
   ingestion/install-2fa.sh ingestion/cef.py ingestion/schema.sql
 ```
 
@@ -75,6 +75,38 @@ ORDER BY occurred_at DESC, id DESC
 LIMIT 100;
 ```
 
+## Browse 2FA fields as columns
+
+In `public."2FA"`, the syslog application and CEF header fields are available
+as `app`, `vendor`, `product`, `product_version`, and `cef_version`. Common
+CEF extensions are available as `src`, `duser`, `suser`, `dst`, `shost`,
+`dhost`, `act`, and `reason`. The `src` column preserves the extension
+value as text. Use the existing `source_ip` column for validated IP addresses.
+The full set of CEF extensions stays under `details->'extensions'`, and the
+original syslog line stays in `raw_line`.
+
+For an existing installation, rerun the 2FA installer as the Endy user
+with the same installation prefix and source database:
+
+```bash
+bash ingestion/install-2fa.sh
+```
+
+For a checkout installation, use
+`python ingestion/import_logs.py init-module --module cef` with the
+existing `LOG_DATABASE_URL`. Run the migration as the table owner. It
+fills the generated columns from stored events without reimporting logs.
+PostgreSQL rewrites the table under an exclusive lock, so schedule the
+migration during a quiet window for large tables. Refresh the table in
+DBeaver to see the new columns.
+
+```sql
+SELECT occurred_at, app, vendor, product, src, duser, outcome, message
+FROM public."2FA"
+ORDER BY occurred_at DESC, id DESC
+LIMIT 100;
+```
+
 ## Connect an independent parser
 
 Put your Python module on `PYTHONPATH` or install it into the virtual environment. Load only modules you trust, since they run as Python code with the importer's permissions. A module provides:
@@ -118,6 +150,44 @@ as the event time, preserves the original line, and stores the structured
 parameters and message fields under `details`. Message field values are arrays
 to retain repeated labels. Use the same source name to deduplicate exact lines
 on replay.
+
+### Browse KSC message fields as columns
+
+The table exposes `Пользователь`, `Компонент`, `Описание результата`,
+`Название`, `Объект`, `Тип объекта`, `Название объекта`, `Дополнительно`,
+`Подозрительный`, and `Дата выпуска баз` as text columns. Missing fields
+are SQL NULL. When a label repeats, the column shows its first value and
+`details->'body'` retains all values. The original message also remains
+available. `Пользователь` shows the full account value, and
+`Домен`, `Имя пользователя`, and `Статус пользователя` split a value such
+as `DOMAIN\user (Активный пользователь)` into separate fields. The portal
+places these fields next to the endpoint name.
+
+To upgrade an existing installation, reinstall the updated
+`KSCeventsparser.py` and rerun `endy init-module --module KSCeventsparser`
+as the KSC table owner, using the same database and prefix. The migration
+reparses stored messages to populate fields that were missed in earlier
+imports. Restart rsyslog if it runs the installed KSC receiver, so it loads
+the updated parser. If you use the portal's scheduled parser worker, update its
+checkout to the same revision and restart `endy-parser-worker`. The migration rewrites the table
+under an exclusive lock, so run it during a quiet period for large archives.
+
+```sql
+SELECT occurred_at, "Пользователь", "Компонент", "Описание результата",
+       "Название", "Объект", "Тип объекта", "Название объекта",
+       "Дополнительно", "Подозрительный", "Дата выпуска баз"
+FROM public.ksc_events
+ORDER BY occurred_at DESC, id DESC
+LIMIT 100;
+```
+
+KSC web-control events also expose `Тип события`, `Приложение`,
+`Путь к приложению`, `ID процесса`, `Запрашиваемый веб-адрес`,
+`Результат`, `Правило`, `Категория содержания`,
+`Источник категории содержания`, and `Маска адреса`. The existing
+`Название` and `Пользователь` columns apply to these events too.
+The requested URL is stored as text with the escaped colon decoded.
+The portal places the original KSC `message` after the parsed columns.
 
 ### Listen on TCP 1514 and save a raw file each day
 
@@ -165,3 +235,82 @@ ORDER BY id DESC LIMIT 10;
 
 The previous `events.log` file can be imported separately with the normal
 batch command if you want to backfill old events.
+
+## MikroTik RouterOS events
+
+The `mikrotik` module reads CEF and syslog lines from the raw archive at
+`/var/log/Microti/events.log`. It writes to `public.mikrotik_events` and
+preserves the original line, CEF extensions or syslog topics, and parsed
+fields. BSD timestamps are interpreted in the collector's local timezone
+with the year inferred relative to the current date. When CEF has neither
+a usable timestamp extension nor a syslog timestamp, PostgreSQL uses the
+ingestion time. Check `details->>'timestamp_source'` to see which was used.
+
+A physical archive line can contain multiple RouterOS records. Endy splits
+them at each priority-and-ISO-timestamp header for both archive import and
+live receive. A fragment before the first header is reported as rejected
+while complete records on the same line are still imported. DNS events
+expose query IDs, names, types, and responses where present. DHCP and
+bridge/STP messages expose fields such as transaction ID, option name,
+interface, and packet direction where present. Related messages remain
+separate rows.
+
+If updating an existing installation, rerun `bash ingestion/install-endy.sh`
+with the same database and prefix to update its importer before installing
+the parser below.
+
+Preview from a checkout without PostgreSQL:
+
+```bash
+python ingestion/import_logs.py import --module mikrotik --source office-mikrotik \
+  --dry-run /var/log/Microti/events.log
+```
+
+To use the installed Endy command, install the module and its CEF helper
+as the Endy user. The updated helper also supports the existing 2FA module.
+
+```bash
+endy_prefix="${ENDY_PREFIX:-$HOME/.local}"
+install -m 644 ingestion/mikrotik.py ingestion/cef.py "$endy_prefix/lib/endy/"
+"$endy_prefix/bin/endy" init-module --module mikrotik
+"$endy_prefix/bin/endy" import --module mikrotik --source office-mikrotik \
+  /var/log/Microti/events.log
+```
+
+If the Endy user cannot read the archive, pipe `sudo cat /var/log/Microti/events.log`
+to the same import command with `-` in place of the filename. Run Endy as its
+installed user. Use the same source name for the backfill and live receiver
+so identical archived lines are deduplicated.
+
+For live ingestion, keep the current TCP 2514 input and `omfile` action.
+Load `module(load="omprog")` once across the rsyslog configuration. Add
+the following action inside `ruleset(name="MicrotiEvents")`, after the
+`omfile` action. Replace the example Endy account and absolute path in
+`binary` with your installation values. If rsyslog already runs as that
+account, use the absolute Endy path directly without `runuser`.
+
+```rsyslog
+action(
+    type="omprog"
+    binary="/usr/sbin/runuser -u endy -- /home/endy/.local/bin/endy receive --module mikrotik --source office-mikrotik"
+    template="MicrotiRaw"
+    confirmMessages="on"
+    confirmTimeout="30000"
+    output="/var/log/Microti/endy-receiver.log"
+    action.resumeRetryCount="-1"
+    queue.type="Disk"
+    queue.filename="endy-mikrotik-events"
+    queue.maxDiskSpace="1g"
+    queue.checkpointInterval="1"
+    queue.syncQueueFiles="on"
+)
+```
+
+The queue uses the configured rsyslog work directory, which must be writable
+by the rsyslog service. Validate and restart with
+`sudo rsyslogd -N1 && sudo systemctl restart rsyslog`. Import the archive
+after enabling the action to cover events received before it started.
+
+On the analyzer checkout, register the new dataset with
+`python analysis/analyze_logs.py setup-source --dataset mikrotik` to forward
+its existing and future rows through the configured destination.

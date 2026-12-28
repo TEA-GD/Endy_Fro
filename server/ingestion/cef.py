@@ -20,7 +20,14 @@ def parse_cef(line):
     if timestamp.utcoffset() is None:
         raise ValueError("timestamp must include a timezone")
 
-    body = match["body"]
+    event = parse_payload(match["body"])
+    event.update(occurred_at=timestamp, host=match["host"])
+    event["details"]["app"] = match["app"]
+    return event
+
+
+def parse_payload(body):
+    """Parse the CEF payload after the CEF: marker."""
     header = []
     for _ in range(7):
         field = HEADER_FIELD.match(body)
@@ -57,8 +64,6 @@ def parse_cef(line):
             pass
 
     return {
-        "occurred_at": timestamp,
-        "host": match["host"],
         "event_type": event_type,
         "external_id": fields.get("externalId"),
         "severity": severity,
@@ -67,7 +72,6 @@ def parse_cef(line):
         "outcome": fields.get("outcome"),
         "source_ip": source_ip,
         "details": {
-            "app": match["app"],
             "vendor": vendor,
             "product": product,
             "product_version": product_version,
@@ -96,8 +100,28 @@ def setup(connection):
     connection.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
 
 
+def add_searchable_columns(connection):
+    # Generated columns use the original values for historical and new events.
+    connection.execute("""
+        ALTER TABLE public."2FA"
+            ADD COLUMN app text GENERATED ALWAYS AS (details->>'app') STORED,
+            ADD COLUMN vendor text GENERATED ALWAYS AS (details->>'vendor') STORED,
+            ADD COLUMN product text GENERATED ALWAYS AS (details->>'product') STORED,
+            ADD COLUMN product_version text GENERATED ALWAYS AS (details->>'product_version') STORED,
+            ADD COLUMN cef_version text GENERATED ALWAYS AS (details->>'cef_version') STORED,
+            ADD COLUMN src text GENERATED ALWAYS AS (details #>> '{extensions,src}') STORED,
+            ADD COLUMN duser text GENERATED ALWAYS AS (details #>> '{extensions,duser}') STORED,
+            ADD COLUMN suser text GENERATED ALWAYS AS (details #>> '{extensions,suser}') STORED,
+            ADD COLUMN dst text GENERATED ALWAYS AS (details #>> '{extensions,dst}') STORED,
+            ADD COLUMN shost text GENERATED ALWAYS AS (details #>> '{extensions,shost}') STORED,
+            ADD COLUMN dhost text GENERATED ALWAYS AS (details #>> '{extensions,dhost}') STORED,
+            ADD COLUMN act text GENERATED ALWAYS AS (details #>> '{extensions,act}') STORED,
+            ADD COLUMN reason text GENERATED ALWAYS AS (details #>> '{extensions,reason}') STORED
+    """)
+
+
 # Append new migrations here and leave earlier migrations unchanged.
-MIGRATIONS = (setup,)
+MIGRATIONS = (setup, add_searchable_columns)
 
 
 def adapt(event):

@@ -1,0 +1,24 @@
+{
+  "manifest_version": 2,
+  "name": "Endy Mail Log",
+  "version": "1.3.1",
+  "description": "Automatically send incoming sender, recipient and attachment metadata via plaintext HTTP for Thunderbird's default account to 10.10.10.10:8290.",
+  "applications": {
+    "gecko": {
+      "id": "mail-log@endy.local",
+      "strict_min_version": "140.0"
+    }
+  },
+  "permissions": [
+    "accountsRead",
+    "messagesRead",
+    "storage",
+    "alarms",
+    "http://10.10.10.10/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  }
+}

@@ -1,0 +1,113 @@
+<h1>IP-подключения{% if computer %} · {{ computer }}{% endif %}</h1>
+<form class="log-search archive-filters" method="get" action="{{ url_for('index') }}">
+  <input type="hidden" name="view" value="ip-timeline">
+  <label for="ip-host">Компьютер</label>
+  <input id="ip-host" type="search" list="ip-hosts" name="computer" maxlength="200" required value="{{ computer }}">
+  <datalist id="ip-hosts">{% for host in ip_hosts %}<option value="{{ host[0] }}">{% endfor %}</datalist>
+  <label for="ip-day">День (UTC+3)</label>
+  <input id="ip-day" name="day" type="date" value="{{ day }}" required>
+  <label for="ip-peer">Удалённый IP</label>
+  <input id="ip-peer" name="peer" type="search" value="{{ peer }}" placeholder="Все адреса" maxlength="200">
+  {% if grouped %}<input type="hidden" name="mode" value="processes">{% endif %}
+  <button class="button">{{ 'По процессам' if grouped else 'Полный журнал' }}</button>
+</form>
+{% if computer %}
+  <nav class="top-nav">
+    <a class="button" {% if not grouped and program_filter is none %}target="_blank" rel="noopener"{% endif %}
+       href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">По процессам</a>
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day) }}">Все подключения</a>
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='summary') }}">Шкала TCP</a>
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=program_filter, export='csv') }}">{% if grouped %}Сетевые события · {% endif %}Скачать CSV за день{% if peer %} · {{ peer }}{% endif %}</a>
+  </nav>
+{% endif %}
+{% if warning %}<p role="alert">{{ warning }}</p>
+{% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
+{% elif grouped %}
+  {% include "event_strip.html" %}
+  <h2>Активность процессов · {{ day }} UTC+3 · Групп: {{ ip_rows|length }}</h2>
+  <p>Синим отмечены 30-минутные интервалы с активностью процесса. Нажмите имя для просмотра сетевых событий.
+  {% if peer %}Показаны процессы с подключениями к {{ peer }}. <a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">Все процессы</a>{% endif %}</p>
+  <div class="panel scroll" tabindex="0">
+    <table>
+      <thead><tr><th>Процесс</th><th>Полный путь</th><th>Сетевых событий</th><th>Уникальных IP</th><th>Разных PID</th>
+        <th><div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></th>
+      </tr></thead>
+      <tbody>
+      {% for name, total, addresses, pids, first, last, slots, observed, latest, paths in ip_rows %}
+        <tr>
+          <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=name) }}">{{ name or 'Без имени' }}</a></td>
+          <td>{{ (paths or [])|join("\n") or "—" }}</td>
+          <td>{{ total }}</td><td>{{ addresses }}</td><td>{{ pids }}</td>
+          <td class="process-track-cell">
+            <div class="process-track" aria-hidden="true">
+              {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}"></span>{% endfor %}
+            </div>
+            {% if observed %}
+              <div class="process-track event-strip">
+                {% for i in range(48) %}<span class="process-slot {{ 'observed' if i in observed else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC+3"></span>{% endfor %}
+              </div>
+              <span class="process-evidence">Последнее событие агента: {{ latest.strftime('%H:%M:%S') }}</span>
+            {% endif %}
+            <span class="process-evidence">{{ first.strftime('%H:%M:%S') }} – {{ last.strftime('%H:%M:%S') }} UTC+3</span>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6">Нет записей за выбранный день.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% elif not summary %}
+  {% if program_filter is not none %}<h2>Процесс · {{ program_filter or 'Без имени' }}</h2>{% endif %}
+  <h2>Журнал подключений · {{ day }} UTC+3{% if peer %} · {{ peer }}{% endif %}</h2>
+  <p class="secondary">Все наблюдения по времени, включая повторы и снимки. Снимок не означает новое подключение. Для UDP показаны только известные удалённые адреса. Направление определяет агент приблизительно.</p>
+  {% set labels = {'TCP_CONNECTED':'Новое соединение','TCP_DISCONNECTED':'Больше не наблюдается','TCP_SNAPSHOT':'Снимок','ACTIVE_AT_START':'При запуске агента','UDP_ENDPOINT_AT_START':'При запуске агента','UDP_ENDPOINT_OPENED':'Открытие UDP','UDP_SNAPSHOT':'Снимок UDP','UDP_ENDPOINT_CLOSED':'Закрытие UDP'} %}
+  <div class="panel scroll" id="log-scroll" tabindex="0" role="region" aria-label="Журнал подключений">
+    <table>
+      <thead><tr><th>Время UTC+3</th><th>Удалённый IP</th><th>Порт</th><th>Программа / процесс</th><th>Полный путь</th><th>Протокол</th><th>Событие</th><th>Направление</th><th>Локальный IP</th><th>Локальный порт</th><th>PID</th></tr></thead>
+      <tbody id="log-rows">
+      {% for stamp, protocol, address, port, direction, local, local_port, event, program, path, pid, event_id in ip_rows %}
+        <tr data-event="{{ event_id }}"><td>{{ stamp.strftime('%H:%M:%S.%f')[:-3] }}</td>
+          <td><a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address, program=program_filter) }}">{{ address }}</a></td>
+          <td>{{ port or '—' }}</td><td>{{ program or '—' }}</td><td>{{ path or '—' }}</td><td>{{ protocol }}</td><td>{{ labels[event] }}</td><td>{{ direction }}</td>
+          <td>{{ local or '—' }}</td><td>{{ local_port or '—' }}</td><td>{{ pid if pid is not none else '—' }}</td></tr>
+      {% else %}<tr><td colspan="11">Нет событий с удалённым адресом.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination">
+    <span id="log-count" role="status">Загружено записей: {{ ip_rows|length }}{% if not next_cursor %} · Конец журнала{% endif %}</span>
+    {% if next_cursor %}
+      <a class="button" id="log-more" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=program_filter, after=next_cursor) }}">Показать ещё</a>
+      <script defer src="{{ url_for('static', filename='connection-log.js') }}"></script>
+    {% endif %}
+  </nav>
+{% elif ip_rows %}
+  <h2>TCP · {{ day }} UTC+3 · Адресов: {{ ip_rows|map(attribute=0)|unique|list|length }}</h2>
+  <p>Синий блок — соединение наблюдалось в течение этих 30 минут. Серый — нет наблюдений. Направление определяет агент приблизительно.</p>
+  <p class="secondary">«Новые» учитывает только TCP_CONNECTED. Снимки и соединения при запуске агента не увеличивают счётчик. Нажмите IP-адрес для просмотра времени событий и процессов.</p>
+  <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала IP-подключений">
+    <table>
+      <thead><tr><th>Удалённый IP</th><th>Порт</th><th>Направление</th><th>Новые</th><th>Программы и пути</th><th>
+        <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      </th></tr></thead>
+      <tbody>
+      {% for address, port, direction, first, last, count, slots, programs in ip_rows %}
+        <tr>
+          <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=address) }}">{{ address }}</a></td>
+          <td>{{ port or '—' }}</td><td>{{ direction }}</td><td>{{ count }}</td>
+          <td>{% for name in programs or [] %}{{ name }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
+          <td class="process-track-cell">
+            <div class="process-track" aria-hidden="true">
+              {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC+3"></span>{% endfor %}
+            </div>
+            <span class="process-evidence">Первое наблюдение: {{ first.strftime('%H:%M:%S') }} · Последнее: {{ last.strftime('%H:%M:%S') }}</span>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p>За выбранный день нет наблюдений активных TCP-соединений. Проверьте имя компьютера и дату.</p>
+{% endif %}

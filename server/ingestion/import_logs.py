@@ -33,28 +33,34 @@ def parse_record(raw, source, module):
     return event
 
 
+def split_line(line, module):
+    raw = line.rstrip("\r\n")
+    splitter = getattr(module, "split_records", None)
+    return splitter(raw) if splitter else (raw,)
+
+
 def import_stream(stream, args, module, connection=None):
     parsed = rejected = inserted = 0
     batch = []
     for number, line in enumerate(stream, 1):
-        raw = line.rstrip("\r\n")
-        if not raw.strip():
-            continue
+        for raw in split_line(line, module):
+            if not raw.strip():
+                continue
 
-        try:
-            event = parse_record(raw, args.source, module)
-        except ValueError as error:
-            rejected += 1
-            print(f"{args.file}:{number}: {error}", file=sys.stderr)
-            continue
+            try:
+                event = parse_record(raw, args.source, module)
+            except ValueError as error:
+                rejected += 1
+                print(f"{args.file}:{number}: {error}", file=sys.stderr)
+                continue
 
-        parsed += 1
-        if connection is None:
-            print(json.dumps(event, default=str, ensure_ascii=False))
-        else:
-            batch.append(module.adapt(event))
-            if len(batch) == BATCH_SIZE:
-                inserted += write_batch(connection, module.INSERT, batch)
+            parsed += 1
+            if connection is None:
+                print(json.dumps(event, default=str, ensure_ascii=False))
+            else:
+                batch.append(module.adapt(event))
+                if len(batch) == BATCH_SIZE:
+                    inserted += write_batch(connection, module.INSERT, batch)
 
     if batch:
         inserted += write_batch(connection, module.INSERT, batch)
@@ -132,15 +138,15 @@ def run_receiver(argv):
             # omprog expects readiness first, followed by one OK per handled line.
             print("OK", flush=True)
             for line in sys.stdin.buffer:
-                raw = line.decode("utf-8", errors="surrogateescape").rstrip("\r\n")
-                try:
-                    event = parse_record(raw, args.source, module)
-                except ValueError:
-                    # The raw archive is written separately by rsyslog.
-                    print(f"Rejected {args.module} record from {args.source}; see the raw archive.",
-                          file=sys.stderr, flush=True)
-                else:
-                    connection.execute(module.INSERT, module.adapt(event))
+                for raw in split_line(line.decode("utf-8", errors="surrogateescape"), module):
+                    try:
+                        event = parse_record(raw, args.source, module)
+                    except ValueError:
+                        # The raw archive is written separately by rsyslog.
+                        print(f"Rejected {args.module} record from {args.source}; see the raw archive.",
+                              file=sys.stderr, flush=True)
+                    else:
+                        connection.execute(module.INSERT, module.adapt(event))
                 print("OK", flush=True)
     except psycopg.Error as error:
         # Exit without acknowledgment so rsyslog can retry the record.

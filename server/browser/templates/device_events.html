@@ -1,0 +1,225 @@
+<div class="table-heading"><h1>{{ "История компьютера" if pc_history else ("События по имени компьютера" if host_search else ("Поиск компьютера" if discover else "Все события")) }}</h1></div>
+<form class="log-search" method="get" action="{{ url_for('index') }}">
+  <label for="event-computer">Компьютер</label>
+  <input type="search" id="event-computer" name="computer" list="event-computers" value="{{ computer }}" maxlength="200" placeholder="Все компьютеры">
+  <datalist id="event-computers">
+    {% for item in computers %}<option value="{{ item }}">{% endfor %}
+  </datalist>
+  <label for="event-ip">IP-адрес</label>
+  <input type="search" id="event-ip" name="ip" list="event-addresses" value="{{ address }}" maxlength="200" placeholder="Все IP-адреса">
+  <datalist id="event-addresses">
+    {% for item in addresses %}<option value="{{ item }}">{% endfor %}
+  </datalist>
+  <label for="event-order">Порядок</label>
+  <select id="event-order" name="order">
+    <option value="device"{% if grouped %} selected{% endif %}>По компьютеру и IP</option>
+    <option value="time"{% if not grouped and not pc_history %} selected{% endif %}>Сначала новые</option>
+    {% if pc_history %}<option value="pc"{% if pc_history %} selected{% endif %}>История компьютера</option>{% endif %}
+  </select>
+  <fieldset class="log-period">
+    <legend>Период</legend>
+    <label for="event-start">С</label>
+    <input type="datetime-local" id="event-start" name="start" value="{{ date_from }}">
+    <label for="event-end">До</label>
+    <input type="datetime-local" id="event-end" name="end" value="{{ date_before }}">
+  </fieldset>
+  <button class="button" type="submit">Применить</button>
+  <button class="button" type="submit" name="view" value="hosts">Найти по имени</button>
+  <button class="button" type="submit" name="view" value="pc">История компьютера</button>
+  <a class="button" href="{{ url_for('index') }}">Сбросить</a>
+</form>
+{% if pc_history %}
+  <p><strong>{{ computer.split('.', 1)[0] }}</strong></p>
+  <p class="secondary">События объединены по имени до первой точки, без учёта регистра.
+    {% if inferred_addresses %}События 2FA добавлены по IP источника: {{ inferred_addresses|join(', ') }}.
+      Если адрес переходил к другому устройству, задайте период.{% endif %}</p>
+  {% if address_lookup_limited %}
+    <p role="status">Поиск IP в Kaspersky ограничен по времени. Для более полного сопоставления задайте период.</p>
+  {% endif %}
+{% endif %}
+{% if recent_limit and discover %}
+  <p class="secondary">Поиск ограничен {{ recent_limit }} последними записями каждого источника в заданном периоде.</p>
+{% elif recent_limit %}
+  <p class="secondary">Поиск и список IP охватывают до {{ recent_limit }} последних записей каждого источника{% if date_from or date_before %} в выбранном периоде{% endif %}.
+    {% if not date_from and not date_before %}Укажите период для поиска по более ранним записям.{% endif %}</p>
+{% endif %}
+{% if partial_sources %}
+  <p role="status">Некоторые источники проверены только по последним 5 000 записям. Укажите период для более полного поиска.</p>
+{% endif %}
+{% if skipped_sources %}
+  <p role="status">Не удалось загрузить события: {{ skipped_sources|join(', ') }}. Показаны доступные результаты.</p>
+{% endif %}
+{% if options_unavailable %}
+  <p role="status">Список компьютеров и IP-адресов не успел загрузиться. Введите значение вручную.</p>
+{% endif %}
+{% if counts %}
+  <section aria-label="Количество совпадений по источникам">
+    <h2>Найдено по источникам</h2>
+    <div class="metrics">
+      {% for label, count, scope, observed_ips, observed_accounts in counts %}
+        <div>
+          <span>{{ label }}</span>
+          <strong>{{ count if count is not none else 'Не удалось подсчитать' }}</strong>
+          {% if scope == 'recent' %}<span>Среди {{ count_limit }} последних записей за выбранный период</span>{% endif %}
+          {% if scope == 'page' %}<span>На этой странице</span>{% endif %}
+          {% if observed_ips %}
+            <span>IP компьютера или источника{% if scope != 'full' %} (частичный список){% endif %}</span>
+            <ul>
+              {% for ip in observed_ips %}<li><code>{{ ip }}</code></li>{% endfor %}
+            </ul>
+          {% endif %}
+          {% if observed_accounts %}
+            <span>Пользователи{% if scope != 'full' %} (частичный список){% endif %}</span>
+            <ul>
+              {% for account in observed_accounts %}<li>{{ account }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+{% if pc_history %}
+{% set daily_labels = {'ksc_event_types': 'Kaspersky по типам', 'observed_software': 'Замеченные программы', 'program_connections': 'Сетевые подключения'} %}
+{% for schema, table, oid in tables if schema == 'endy_daily' and table in daily_labels %}
+  {% if loop.first %}<nav class="top-nav" aria-label="Готовые ежедневные сводки">{% endif %}
+  <a class="button" href="{{ url_for('index', schema=schema, table=table, summary_pc=computer) }}">{{ daily_labels[table] }} по дням</a>
+  {% if loop.last %}</nav>{% endif %}
+{% endfor %}
+{% if activity %}{% include "pc_activity.html" %}{% endif %}
+<section id="ksc-events" aria-labelledby="ksc-events-title">
+  <h2 id="ksc-events-title">События Kaspersky по типам</h2>
+  {% if ksc_limited %}
+    <p role="status">Неполный список программ. Учтены только {{ count_limit }} последних записей Kaspersky за выбранный период.</p>
+  {% endif %}
+  {% if ksc_error %}
+    <p role="status">{{ ksc_error }}</p>
+  {% elif ksc_rows %}
+    <div class="panel scroll" tabindex="0" role="region" aria-label="Сводка событий Kaspersky">
+      <table>
+        <thead><tr><th>Тип события</th><th>Название события (event_name)</th><th>Первое событие</th><th>Событий</th><th>Последнее событие</th></tr></thead>
+        <tbody>
+          {% for event_type, event_name, first_seen, count, last_seen in ksc_rows %}
+            <tr><td>{{ event_type or "—" }}</td><td><a class="button" target="_blank" rel="noopener"
+              href="{{ url_for('index', schema='public', table='ksc_events', ksc_group='1', ksc_computer=computer, ksc_type=event_type or '', ksc_name=event_name or '', start=date_from, end=date_before) }}">{{ event_name or 'Открыть события' }}</a></td><td>{{ first_seen.strftime('%Y-%m-%d %H:%M %z') }}</td><td>{{ count }}</td><td>{{ last_seen.strftime('%Y-%m-%d %H:%M %z') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>За этот период события Kaspersky не найдены.</p>
+  {% endif %}
+  {% if ksc_page > 1 or more_ksc %}
+    <nav class="pagination" aria-label="Страницы сводки Kaspersky">
+      <span>Страница {{ ksc_page }}</span>
+      {% if ksc_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, ksc_page=ksc_page-1, _anchor='ksc-events') }}">Назад</a>{% endif %}
+      {% if more_ksc %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page, ksc_page=ksc_page+1, _anchor='ksc-events') }}">Далее</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+<section id="observed-software" aria-labelledby="observed-software-title">
+  {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
+    <a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=date_from[:10] if date_from else none) }}">IP-подключения по времени</a>
+  {% endfor %}
+  <h2 id="observed-software-title">Замеченные программы</h2>
+  {% if software_limited %}
+    <p role="status">Неполный список программ. Учтены только {{ count_limit }} последних записей агента за выбранный период.</p>
+  {% endif %}
+  {% if software_error %}
+    <p role="status">{{ software_error }}</p>
+  {% elif software_rows %}
+    <p class="secondary">Показано программ: {{ software_rows|length }}. Запуски с одинаковым именем сгруппированы.</p>
+    <div class="panel scroll" tabindex="0" role="region" aria-label="Программы из журнала агента">
+      <table>
+        <thead><tr><th>Программа</th><th>Первое событие</th><th>Событий</th><th>Последнее событие</th></tr></thead>
+        <tbody>
+          {% for program, first_seen, count, last_seen in software_rows %}
+            <tr><td>{{ program }}</td><td>{{ first_seen.strftime('%Y-%m-%d %H:%M %z') }}</td><td>{{ count }}</td><td>{{ last_seen.strftime('%Y-%m-%d %H:%M %z') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>За этот период в журнале агента нет событий с именем программы.</p>
+  {% endif %}
+</section>
+<section id="program-connections" aria-labelledby="program-connections-title">
+  <h2 id="program-connections-title">Сетевые подключения по программам</h2>
+  {% if connections_limited %}
+    <p role="status">Частичный подсчёт по {{ count_limit }} последним записям агента за выбранный период. Укажите более короткий период для полного подсчёта.</p>
+  {% endif %}
+  {% if connection_error %}
+    <p role="status">{{ connection_error }}</p>
+  {% elif connection_rows %}
+    <div class="panel scroll" tabindex="0" role="region" aria-label="Подключения из журнала агента">
+      <table>
+        <thead><tr><th>Программа</th><th>IP назначения</th><th>Порт</th><th>Событий</th></tr></thead>
+        <tbody>
+          {% for program, destination, port, count in connection_rows %}
+            <tr><td>{{ program }}</td><td>{{ destination }}</td><td>{{ port or '—' }}</td><td>{{ count }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>В журнале агента за этот период нет событий с именем программы и адресом назначения.</p>
+  {% endif %}
+  {% if connections_page > 1 or more_connections %}
+    <nav class="pagination" aria-label="Страницы подключений">
+      <span>Страница {{ connections_page }}</span>
+      {% if connections_page > 1 %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page-1, _anchor='program-connections') }}">Назад</a>{% endif %}
+      {% if more_connections %}<a class="button" href="{{ url_for('index', order='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page, connections_page=connections_page+1, _anchor='program-connections') }}">Далее</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endif %}
+{% if timeline_error %}
+  <p role="alert">{{ timeline_error }}</p>
+{% elif discover %}
+{% if computer and computer.split('.', 1)[0] %}
+  <p><a class="button" href="{{ url_for('index', order='pc', computer=computer, start=date_from, end=date_before) }}">Открыть историю по имени {{ computer.split('.', 1)[0] }}</a></p>
+{% endif %}
+<div class="panel scroll" tabindex="0" role="region" aria-label="Компьютеры из Kaspersky и журналов агента">
+  <table>
+    <thead><tr><th>Компьютер</th><th>IP-адрес</th><th>Последнее событие</th><th>Действие</th></tr></thead>
+    <tbody>
+      {% for name, ip, last_seen in candidates %}
+        <tr><td>{{ name }}</td><td>{{ ip or "—" }}</td><td>{{ last_seen }}</td>
+          <td><a class="button" href="{{ url_for('index', order='pc', computer=name, ip=ip, start=date_from, end=date_before) }}">Открыть историю</a></td></tr>
+      {% else %}
+        <tr><td colspan="4">Компьютеры с таким именем или IP не найдены в Kaspersky или журналах агента.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<nav class="pagination" aria-label="Страницы компьютеров">
+  <span>Страница {{ page }}</span>
+  {% if page > 1 %}<a class="button" href="{{ url_for('index', view='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page-1) }}">Назад</a>{% endif %}
+  {% if has_next %}<a class="button" href="{{ url_for('index', view='pc', computer=computer, ip=address, start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
+</nav>
+{% else %}
+<div class="panel">
+  <div class="scroll" tabindex="0" role="region" aria-label="События всех источников">
+    <table>
+      <thead><tr><th>Время</th><th>Источник</th><th>Компьютер</th><th>IP компьютера или источника</th><th>IP назначения</th><th>Программа / процесс</th><th>Полный путь</th><th>Сообщение</th></tr></thead>
+      <tbody>
+        {% for time, source, name, ip, destination, message, account, program, path in timeline_rows %}
+          {% if grouped and loop.changed(name, ip) %}
+            <tr class="event-group"><td colspan="8"><strong>{{ name or 'Без имени' }} · {{ ip or 'Без IP' }}</strong></td></tr>
+          {% endif %}
+          <tr><td>{{ time or '—' }}</td><td>{{ source }}</td><td>{% if source == 'Kaspersky' and name and ip and not pc_history %}
+            <a class="button" href="{{ url_for('index', order='pc', computer=name, ip=ip, start=date_from, end=date_before) }}">{{ name }}</a>
+          {% else %}{{ name or '—' }}{% endif %}</td><td>{{ ip or '—' }}</td><td>{{ destination or '—' }}</td><td>{{ program or '—' }}</td><td>{{ path or '—' }}</td><td>{{ message or '—' }}</td></tr>
+        {% else %}
+          <tr><td colspan="8">События не найдены.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="Страницы событий">
+    <span>Страница {{ page }}</span>
+    {% if page > 1 %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, view='hosts' if host_search else none, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page-1) }}">Назад</a>{% endif %}
+    {% if has_next %}<a class="button" href="{{ url_for('index', computer=computer, ip=address, view='hosts' if host_search else none, order='pc' if pc_history else ('device' if grouped else 'time'), start=date_from, end=date_before, page=page+1) }}">Далее</a>{% endif %}
+  </nav>
+</div>
+{% endif %}

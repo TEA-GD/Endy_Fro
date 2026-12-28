@@ -1,0 +1,222 @@
+diff --git a/browser/app.py b/browser/app.py
+index 0ce9096..f98ce2b 100644
+--- a/browser/app.py
++++ b/browser/app.py
+@@ -21,7 +21,7 @@ from werkzeug.utils import secure_filename
+ 
+ from device_events import RECENT_PER_SOURCE, history_summary, event_counts, event_sources, find_devices, ksc_group_filter, pc_activity, pc_addresses, read_events, read_events_by_source
+ from ip_timeline import ip_view
+-from process_timeline import REPORT_TZ, day_bounds, process_lines
++from process_timeline import REPORT_TZ, day_bounds, event_strip, process_lines
+ from parser_schedules import INTERVALS, PARSERS, schedule_db
+ from operations import ENDY_UNITS, MONITORED_UNITS, database_status, folder_sizes, format_bytes, host_status, restart_unit, service_status
+ 
+@@ -248,6 +248,7 @@ def create_app():
+         } or len(summary_pc) > SEARCH_MAX_LENGTH or "\x00" in summary_pc):
+             abort(400)
+         process_host = request.args.get("process_host", "").strip()
++        strip = None
+         process_day = None
+         if (schema, table) == ("public", "Processlifetimes"):
+             if len(process_host) > SEARCH_MAX_LENGTH or "\x00" in process_host:
+@@ -507,6 +508,8 @@ def create_app():
+                     if process_day and process_host:
+                         page = 1
+                         records = connection.execute(query, params).fetchall()
++                        if any(t[:2] == ("public", "agent_events") for t in tables):
++                            strip = event_strip(connection, process_host, process_day)
+                     else:
+                         records = connection.execute(
+                             query + sql.SQL(" LIMIT %(limit)s OFFSET %(offset)s"),
+@@ -530,7 +533,7 @@ def create_app():
+             time_column=time_column, time_zone=time_zone, date_from=date_from, date_before=date_before,
+             ksc_args=ksc_args, summary_pc=summary_pc,
+             process_host=process_host, process_day=process_day, process_hosts=process_hosts,
+-            process_rows=process_lines(visible_records, columns, process_day) if full_day else [],
++            strip=strip, process_rows=process_lines(visible_records, columns, process_day) if full_day else [],
+         )
+ 
+     def dashboard(admin_page=False, notice=None, status=200):
+diff --git a/browser/ip_timeline.py b/browser/ip_timeline.py
+index a84ad5e..9d939e9 100644
+--- a/browser/ip_timeline.py
++++ b/browser/ip_timeline.py
+@@ -5,7 +5,7 @@ from datetime import date, datetime
+ import psycopg
+ from psycopg import sql
+ from flask import abort, render_template, request
+-from process_timeline import REPORT_TZ, day_bounds
++from process_timeline import REPORT_TZ, day_bounds, event_strip
+ 
+ 
+ # A disconnection is evidence of disappearance, not an active connection.
+@@ -47,7 +47,7 @@ LIFETIMES = """
+     SELECT process_name, process_id,
+            greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00',
+            least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
+-               AT TIME ZONE INTERVAL '+03:00'
++               AT TIME ZONE INTERVAL '+03:00', false
+     FROM public."Processlifetimes"
+     WHERE lower(host) = lower(%(host)s) AND started_at < %(end)s
+       AND coalesce(ended_at, last_seen_at) >= %(start)s
+@@ -59,7 +59,7 @@ def process_groups(with_lifetimes):
+     return """
+     WITH evidence AS (
+         SELECT process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
+-               occurred_at AT TIME ZONE INTERVAL '+03:00'
++               occurred_at AT TIME ZONE INTERVAL '+03:00', true
+         FROM public.agent_events
+         WHERE lower(host) = lower(%(host)s)
+           AND occurred_at >= %(start)s AND occurred_at < %(end)s
+@@ -69,8 +69,10 @@ def process_groups(with_lifetimes):
+     ), activity AS (
+         SELECT lower(coalesce(trim(process_name), '')) AS name,
+                count(DISTINCT process_id) AS pids, min(a) AS first_at, max(b) AS last_at,
+-               array_agg(DISTINCT slot) AS slots
+-        FROM evidence AS e(process_name, process_id, a, b)
++               array_agg(DISTINCT slot) AS slots,
++               array_agg(DISTINCT slot) FILTER (WHERE raw) AS observed,
++               max(a) FILTER (WHERE raw) AS latest
++        FROM evidence AS e(process_name, process_id, a, b, raw)
+         CROSS JOIN LATERAL generate_series(
+             floor(extract(epoch FROM a::time)/1800)::int,
+             floor(extract(epoch FROM greatest(a, b - interval '1 microsecond')::time)/1800)::int
+@@ -81,7 +83,7 @@ def process_groups(with_lifetimes):
+                count(*) AS total, count(DISTINCT peer) AS addresses
+         FROM (""" + DETAIL + """) AS events GROUP BY 1
+     )
+-    SELECT name, coalesce(total, 0), coalesce(addresses, 0), pids, first_at, last_at, slots
++    SELECT name, coalesce(total, 0), coalesce(addresses, 0), pids, first_at, last_at, slots, observed, latest
+     FROM activity LEFT JOIN network USING (name)
+     WHERE %(peer)s = '' OR total IS NOT NULL
+     ORDER BY name
+@@ -132,10 +134,12 @@ def ip_view(connection, tables, database, csv_download):
+     if host and request.args.get("export") == "csv":
+         return csv_download(connection, sql.SQL(export_query), params, HEADERS,
+                             f"connections-{day}.csv")
++    strip = None
+     rows, hosts, warning = [], [], None
+     try:
+         with connection.transaction():
+             if host and grouped:
++                strip = event_strip(connection, host, day)
+                 available = any(row[:2] == ("public", "Processlifetimes") for row in tables)
+                 rows = connection.execute(process_groups(available), params).fetchall()
+             elif host and summary:
+@@ -156,5 +160,5 @@ def ip_view(connection, tables, database, csv_download):
+                    if host else "Введите имя компьютера вручную.")
+     return render_template("index.html", tables=tables, database=database, ip_view=True,
+                            computer=host, day=day, peer=peer, ip_hosts=hosts, warning=warning,
+-                           grouped=grouped, program_filter=process,
++                           strip=strip, grouped=grouped, program_filter=process,
+                            ip_rows=rows, summary=summary, cursor=cursor, next_cursor=next_cursor)
+diff --git a/browser/process_timeline.py b/browser/process_timeline.py
+index 6e066b2..266f16b 100644
+--- a/browser/process_timeline.py
++++ b/browser/process_timeline.py
+@@ -36,3 +36,26 @@ def process_lines(records, columns, day):
+                 slots.append("offline")
+         lines.append({**row, "slots": slots})
+     return lines
++
++
++def event_strip(connection, host, day):
++    """Independent of the lifetime parser. Never infer runtime between samples."""
++    import psycopg
++    start, end = day_bounds(day)
++    try:
++        with connection.transaction():
++            rows = connection.execute("""
++                SELECT floor(extract(epoch FROM (occurred_at - %s::timestamptz))/1800)::int,
++                       count(*), max(occurred_at),
++                       max(occurred_at) FILTER (WHERE event_type = 'PROCESS_CONTEXT')
++                FROM public.agent_events
++                WHERE lower(host) = lower(%s) AND occurred_at >= %s AND occurred_at < %s
++                  AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
++                       OR event_type IN ('PROCESS_CONTEXT','PROCESS_START','PROCESS_EXIT'))
++                GROUP BY 1 ORDER BY 1
++            """, (start, host, start, end)).fetchall()
++    except psycopg.errors.QueryCanceled:
++        return {"timeout": True}
++    return {"counts": {slot: count for slot, count, _, _ in rows},
++            "latest": rows[-1][2] if rows else None,
++            "snapshot": max((r[3] for r in rows if r[3]), default=None)}
+diff --git a/browser/static/browser.css b/browser/static/browser.css
+index 18bae3b..574047e 100644
+--- a/browser/static/browser.css
++++ b/browser/static/browser.css
+@@ -142,3 +142,6 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
+ .process-slot.offline { background: #d9e0de; }
+ .process-slot.unknown { background: repeating-linear-gradient(135deg, #d9e0de 0 3px, #8d9b98 3px 5px); }
+ .process-evidence { display: block; color: var(--quiet); font-size: .75rem; margin-top: .35rem; }
++.process-slot.observed { background: #12805a; }
++.event-strip { margin-top: .25rem; gap: 1px; }
++.event-strip .process-slot { min-width: 0; }
+diff --git a/browser/templates/event_strip.html b/browser/templates/event_strip.html
+new file mode 100644
+index 0000000..1e4e3d7
+--- /dev/null
++++ b/browser/templates/event_strip.html
+@@ -0,0 +1,15 @@
++{% if strip %}
++<section class="panel scroll" aria-label="События процессов за сутки">
++  <strong>События процессов · весь ПК · UTC+3</strong>
++  {% if strip.timeout %}
++    <p>Превышено время ожидания журнала агента.</p>
++  {% else %}
++    <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
++    <div class="process-track event-strip">
++      {% for i in range(48) %}<span class="process-slot {{ 'observed' if i in strip.counts else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} · Событий: {{ strip.counts.get(i, 0) }}"></span>{% endfor %}
++    </div>
++    <p>Последнее событие: {{ strip.latest.strftime('%H:%M:%S') if strip.latest else 'нет' }} · Последний PROCESS_CONTEXT: {{ strip.snapshot.strftime('%H:%M:%S') if strip.snapshot else 'нет' }}</p>
++    <p class="secondary">Зелёный блок — запись в журнале агента за эти 30 минут. Пробелы не означают остановку процесса.</p>
++  {% endif %}
++</section>
++{% endif %}
+diff --git a/browser/templates/ip_timeline.html b/browser/templates/ip_timeline.html
+index 39b0fe6..7778b74 100644
+--- a/browser/templates/ip_timeline.html
++++ b/browser/templates/ip_timeline.html
+@@ -23,6 +23,7 @@
+ {% if warning %}<p role="alert">{{ warning }}</p>
+ {% elif not computer %}<p>Введите полное имя компьютера из журнала агента.</p>
+ {% elif grouped %}
++  {% include "event_strip.html" %}
+   <h2>Активность процессов · {{ day }} UTC+3 · Групп: {{ ip_rows|length }}</h2>
+   <p>Синим отмечены 30-минутные интервалы с активностью процесса. Нажмите имя для просмотра сетевых событий.
+   {% if peer %}Показаны процессы с подключениями к {{ peer }}. <a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">Все процессы</a>{% endif %}</p>
+@@ -32,7 +33,7 @@
+         <th><div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></th>
+       </tr></thead>
+       <tbody>
+-      {% for name, total, addresses, pids, first, last, slots in ip_rows %}
++      {% for name, total, addresses, pids, first, last, slots, observed, latest in ip_rows %}
+         <tr>
+           <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=name) }}">{{ name or 'Без имени' }}</a></td>
+           <td>{{ total }}</td><td>{{ addresses }}</td><td>{{ pids }}</td>
+@@ -40,6 +41,12 @@
+             <div class="process-track" aria-hidden="true">
+               {% for i in range(48) %}<span class="process-slot {{ 'online' if i in slots else 'offline' }}"></span>{% endfor %}
+             </div>
++            {% if observed %}
++              <div class="process-track event-strip">
++                {% for i in range(48) %}<span class="process-slot {{ 'observed' if i in observed else 'offline' }}" title="{{ '%02d:%02d'|format(i // 2, (i % 2)*30) }} UTC+3"></span>{% endfor %}
++              </div>
++              <span class="process-evidence">Последнее событие агента: {{ latest.strftime('%H:%M:%S') }}</span>
++            {% endif %}
+             <span class="process-evidence">{{ first.strftime('%H:%M:%S') }} – {{ last.strftime('%H:%M:%S') }} UTC+3</span>
+           </td>
+         </tr>
+diff --git a/browser/templates/process_timeline.html b/browser/templates/process_timeline.html
+index 4c2c4b7..375d587 100644
+--- a/browser/templates/process_timeline.html
++++ b/browser/templates/process_timeline.html
+@@ -13,6 +13,8 @@
+ {% if process_host %}
+   {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
+     <a class="button" href="{{ url_for('index', view='ip-timeline', computer=process_host, day=process_day) }}">IP-подключения за этот день</a>
++    <a class="button" href="{{ url_for('index', view='ip-timeline', mode='processes', computer=process_host, day=process_day) }}">События по именам процессов</a>
++    {% include "event_strip.html" %}
+   {% endfor %}
+   <section aria-labelledby="process-timeline-title">
+     <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC+3</h2>

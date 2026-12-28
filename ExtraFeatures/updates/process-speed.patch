@@ -1,0 +1,119 @@
+diff --git a/browser/ip_timeline.py b/browser/ip_timeline.py
+index 3f89bc1..1de0c82 100644
+--- a/browser/ip_timeline.py
++++ b/browser/ip_timeline.py
+@@ -10,6 +10,13 @@ from process_timeline import REPORT_TZ, day_bounds, event_strip
+ 
+ # A disconnection is evidence of disappearance, not an active connection.
+ PROGRAM = "coalesce(nullif(trim(process_name), ''), nullif(trim(executable), ''))"
++REMOTE = """destination_ip IS NOT NULL
++      AND destination_ip NOT IN ('', '*', '::', '0.0.0.0')
++      AND ((protocol = 'TCP' AND event_type IN
++            ('ACTIVE_AT_START','TCP_CONNECTED','TCP_SNAPSHOT','TCP_DISCONNECTED'))
++        OR (protocol = 'UDP' AND event_type IN
++            ('UDP_ENDPOINT_AT_START','UDP_ENDPOINT_OPENED','UDP_SNAPSHOT','UDP_ENDPOINT_CLOSED')))
++"""
+ BASE = f"""
+     SELECT id, occurred_at, protocol, occurred_at AT TIME ZONE INTERVAL '+03:00' AS stamp, destination_ip AS peer,
+            destination_port AS port, source_ip, source_port, {PROGRAM} AS process_name, process_id,
+@@ -20,12 +27,7 @@ BASE = f"""
+     FROM public.agent_events
+     WHERE lower(host) = lower(%(host)s)
+       AND occurred_at >= %(start)s AND occurred_at < %(end)s
+-      AND destination_ip IS NOT NULL
+-      AND destination_ip NOT IN ('', '*', '::', '0.0.0.0')
+-      AND ((protocol = 'TCP' AND event_type IN
+-            ('ACTIVE_AT_START','TCP_CONNECTED','TCP_SNAPSHOT','TCP_DISCONNECTED'))
+-        OR (protocol = 'UDP' AND event_type IN
+-            ('UDP_ENDPOINT_AT_START','UDP_ENDPOINT_OPENED','UDP_SNAPSHOT','UDP_ENDPOINT_CLOSED')))
++      AND ({REMOTE})
+ """
+ SUMMARY = """
+     SELECT peer, port, direction, min(stamp), max(stamp),
+@@ -46,48 +48,46 @@ DETAIL = """
+ """
+ LIFETIMES = f"""
+     UNION ALL
+-    SELECT {PROGRAM} AS process_name, process_id,
+-           greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00',
+-           least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
+-               AT TIME ZONE INTERVAL '+03:00', false
+-    FROM public."Processlifetimes"
+-    WHERE lower(host) = lower(%(host)s) AND started_at < %(end)s
+-      AND coalesce(ended_at, last_seen_at) >= %(start)s
++    SELECT process_name, process_id, a, b, false, NULL::text, slot
++    FROM (
++        SELECT {PROGRAM} AS process_name, process_id,
++               greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00' AS a,
++               least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
++                   AT TIME ZONE INTERVAL '+03:00' AS b
++        FROM public."Processlifetimes"
++        WHERE lower(host) = lower(%(host)s) AND started_at < %(end)s
++          AND coalesce(ended_at, last_seen_at) >= %(start)s
++    ) lifetimes
++    CROSS JOIN LATERAL generate_series(
++        floor(extract(epoch FROM a::time)/1800)::int,
++        floor(extract(epoch FROM greatest(a, b - interval '1 microsecond')::time)/1800)::int
++    ) AS slot
+ """
+ 
+ 
+ def process_groups(with_lifetimes):
+-    # Aggregate network counts separately so overlapping lifetimes never multiply events.
++    # Point observations occupy exactly one slot. Only intervals need expansion.
+     return f"""
+-    WITH evidence AS (
+-        SELECT {PROGRAM} AS process_name, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
+-               occurred_at AT TIME ZONE INTERVAL '+03:00', true
++    WITH evidence(process_name, process_id, a, b, raw, peer, slot) AS (
++        SELECT {PROGRAM}, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
++               occurred_at AT TIME ZONE INTERVAL '+03:00', true,
++               CASE WHEN ({REMOTE}) AND (%(peer)s = '' OR destination_ip = %(peer)s)
++                    THEN destination_ip END,
++               floor(extract(epoch FROM (occurred_at - %(start)s::timestamptz))/1800)::int
+         FROM public.agent_events
+         WHERE lower(host) = lower(%(host)s)
+           AND occurred_at >= %(start)s AND occurred_at < %(end)s
+           AND ({PROGRAM} IS NOT NULL OR process_id IS NOT NULL
+                OR destination_ip NOT IN ('', '*', '::', '0.0.0.0'))
+     """ + (LIFETIMES if with_lifetimes else "") + """
+-    ), activity AS (
+-        SELECT lower(coalesce(trim(process_name), '')) AS name,
+-               count(DISTINCT process_id) AS pids, min(a) AS first_at, max(b) AS last_at,
+-               array_agg(DISTINCT slot) AS slots,
+-               array_agg(DISTINCT slot) FILTER (WHERE raw) AS observed,
+-               max(a) FILTER (WHERE raw) AS latest
+-        FROM evidence AS e(process_name, process_id, a, b, raw)
+-        CROSS JOIN LATERAL generate_series(
+-            floor(extract(epoch FROM a::time)/1800)::int,
+-            floor(extract(epoch FROM greatest(a, b - interval '1 microsecond')::time)/1800)::int
+-        ) AS slot
+-        GROUP BY 1
+-    ), network AS (
+-        SELECT lower(coalesce(trim(process_name), '')) AS name,
+-               count(*) AS total, count(DISTINCT peer) AS addresses
+-        FROM (""" + DETAIL + """) AS events GROUP BY 1
+     )
+-    SELECT name, coalesce(total, 0), coalesce(addresses, 0), pids, first_at, last_at, slots, observed, latest
+-    FROM activity LEFT JOIN network USING (name)
+-    WHERE %(peer)s = '' OR total IS NOT NULL
++    SELECT lower(coalesce(trim(process_name), '')) AS name,
++           count(peer), count(DISTINCT peer), count(DISTINCT process_id),
++           min(a), max(b), array_agg(DISTINCT slot),
++           array_agg(DISTINCT slot) FILTER (WHERE raw), max(a) FILTER (WHERE raw)
++    FROM evidence
++    GROUP BY 1
++    HAVING %(peer)s = '' OR count(peer) > 0
+     ORDER BY name
+     """
+ 
+@@ -141,7 +141,9 @@ def ip_view(connection, tables, database, csv_download):
+     try:
+         with connection.transaction():
+             if host and grouped:
++                connection.execute("SET LOCAL jit = off")
+                 strip = event_strip(connection, host, day)
++                connection.execute("SET LOCAL statement_timeout = '15s'")
+                 available = any(row[:2] == ("public", "Processlifetimes") for row in tables)
+                 rows = connection.execute(process_groups(available), params).fetchall()
+             elif host and summary:

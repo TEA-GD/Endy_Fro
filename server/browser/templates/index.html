@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if selected %}{{ selected[1] }} · {% endif %}Журналы GD426-Мечта</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='browser.css') }}">
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="{{ url_for('index') }}">GD426-Мечта <span>Журналы</span></a>
+    {% if database %}<span class="database">{{ database }} <span>Только чтение</span></span>{% endif %}
+    <a class="button" href="{{ url_for('operations') }}">Управление</a>
+  </header>
+  <div class="layout">
+    <aside>
+      <nav aria-label="Обзор событий">
+        <ul>
+          <li><a href="{{ url_for('index', view='investigation') }}" {% if investigation %}aria-current="page"{% endif %}>Расследование событий</a></li
+          <li>
+            <a href="{{ url_for('index') }}" {% if timeline %}aria-current="page"{% endif %}>Все события</a>
+            {% for schema, table, oid in tables if schema == 'public' and table == 'Processlifetimes' %}
+              <ul class="event-subnav">
+                <li><a href="{{ url_for('index', schema=schema, table=table) }}"
+                  {% if selected and selected[2] == oid %}aria-current="page"{% endif %}>Processlifetimes</a></li>
+              </ul>
+            {% endfor %}
+            {% for schema, table, oid in tables if schema == 'public' and table == 'agent_events' %}
+              <ul class="event-subnav">
+                <li><a href="{{ url_for('index', view='ip-timeline', computer=process_host or computer or none, day=process_day or day or none) }}"
+                  {% if ip_view %}aria-current="page"{% endif %}>IP-подключения</a></li>
+              </ul>
+            {% endfor %}
+          </li>
+        </ul>
+      </nav>
+      <h2>Таблицы</h2>
+      <nav aria-label="Таблицы базы данных">
+        {% for group in tables|groupby(0, case_sensitive=true) %}
+          <section class="schema">
+            <h3>{{ group.grouper }}</h3>
+            <ul>
+              {% for schema, table, oid in group.list %}
+                <li><a href="{{ url_for('index', schema=schema, table=table, q=term or none) }}"
+                  {% if selected and selected[2] == oid %}aria-current="page"{% endif %}>{{ table }}</a></li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% else %}
+          <p class="secondary">Нет доступных таблиц.</p>
+        {% endfor %}
+      </nav>
+    </aside>
+    <main>
+      {% if error %}
+        <h1>База данных недоступна</h1>
+        <p role="alert">{{ error }}</p>
+        <a class="button" href="{{ url_for('index') }}">Повторить</a>
+      {% elif investigation %}
+        {% include "investigation.html" %}
+      {% elif ip_view %}
+        {% include "ip_timeline.html" %}
+      {% elif timeline %}
+        {% include "device_events.html" %}
+      {% elif selected %}
+        <div class="table-heading">
+          <div>
+            <p class="secondary">{{ selected[0] }}</p>
+            <h1>{{ selected[1] }}</h1>
+          </div>
+          <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page, q=term or none, start=date_from or none, end=date_before or none, summary_pc=summary_pc or none, process_host=process_host or none, process_day=process_day or none, **(ksc_args or {})) }}">Обновить</a>
+        </div>
+        {% if ksc_args %}
+          <p><strong>{{ ksc_args.ksc_name or ksc_args.ksc_type or 'Событие Kaspersky' }}</strong> · {{ ksc_args.ksc_computer }}</p>
+        {% endif %}
+        {% if summary_pc %}<p>Компьютер: <strong>{{ summary_pc }}</strong></p>{% endif %}
+        {% if process_day %}{% include "process_timeline.html" %}{% endif %}
+        {% if columns %}
+          <form class="log-search" method="get" action="{{ url_for('index') }}" role="search">
+            <input type="hidden" name="schema" value="{{ selected[0] }}">
+            <input type="hidden" name="table" value="{{ selected[1] }}">
+            {% if process_day and process_host %}
+              <input type="hidden" name="process_host" value="{{ process_host }}">
+              <input type="hidden" name="process_day" value="{{ process_day }}">
+            {% endif %}
+            {% if summary_pc %}<input type="hidden" name="summary_pc" value="{{ summary_pc }}">{% endif %}
+            {% for name, value in (ksc_args or {}).items() %}
+              <input type="hidden" name="{{ name }}" value="{{ value }}">
+            {% endfor %}
+            <label for="log-search">Поиск в таблице</label>
+            <input type="search" id="log-search" name="q" value="{{ term }}"
+              maxlength="{{ search_max_length }}" placeholder="Слово, фраза или IP-адрес">
+            {% if time_column %}
+              <fieldset class="log-period">
+                <legend>Период · {{ time_zone }} · {{ time_column }}</legend>
+                <label for="log-start">С</label>
+                <input type="datetime-local" id="log-start" name="start" value="{{ date_from }}">
+                <label for="log-end">До</label>
+                <input type="datetime-local" id="log-end" name="end" value="{{ date_before }}">
+              </fieldset>
+            {% endif %}
+            <button class="button" type="submit">Найти</button>
+            <button class="button" type="submit" name="download" value="csv">Скачать CSV</button>
+            {% if term or date_from or date_before %}
+              <a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1]) }}">Сбросить</a>
+            {% endif %}
+          </form>
+          <div class="panel">
+            <div class="scroll" tabindex="0" role="region" aria-label="{{ selected[1] }}, записи">
+              <table>
+                <thead><tr>
+                  {% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}
+                </tr></thead>
+                <tbody>
+                  {% for record in records %}
+                    <tr>{% for value in record %}
+                      <td>
+                        {% if value is none %}<span class="null">NULL</span>
+                        {% elif selected[:2] == ('public', 'agent_events') and columns[loop.index0] == 'host' and value %}
+                          <a href="{{ url_for('index', order='pc', computer=value, start=date_from, end=date_before) }}"
+                            title="Открыть историю компьютера">{{ value }}</a>
+                        {% else %}{{ value|cell }}{% endif %}
+                      </td>
+                    {% endfor %}</tr>
+                  {% else %}
+                    <tr><td class="empty" colspan="{{ columns|length or 1 }}">{{ 'На этой странице нет подходящих записей.' if term or date_from or date_before else 'На этой странице нет записей.' }}</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <nav class="pagination" aria-label="Страницы таблицы">
+              <span>{% if records %}Строки {{ first_row }}–{{ first_row + records|length - 1 }}{% else %}Страница {{ page }}{% endif %}</span>
+              {% if page > 1 %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page-1, q=term or none, start=date_from or none, end=date_before or none, summary_pc=summary_pc or none, process_host=process_host or none, process_day=process_day or none, **(ksc_args or {})) }}">Назад</a>{% endif %}
+              {% if has_next %}<a class="button" href="{{ url_for('index', schema=selected[0], table=selected[1], page=page+1, q=term or none, start=date_from or none, end=date_before or none, summary_pc=summary_pc or none, process_host=process_host or none, process_day=process_day or none, **(ksc_args or {})) }}">Далее</a>{% endif %}
+            </nav>
+          </div>
+        {% else %}
+          <p>Нет столбцов для отображения.</p>
+        {% endif %}
+      {% else %}
+        <h1>Нет доступных для чтения таблиц</h1>
+        <p>Попросите администратора предоставить учётной записи портала доступ к нужным таблицам.</p>
+      {% endif %}
+    </main>
+  </div>
+</body>
+</html>
