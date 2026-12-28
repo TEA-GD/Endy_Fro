@@ -17,20 +17,6 @@
 <details class="panel input-history">
   <summary>Активность ввода · 5 минут · UTC+3 · С вводом: {{ strip.inputs.values()|sum }} · Без ввода: {{ strip.inputs|length - strip.inputs.values()|sum }} · Получено: {{ strip.inputs|length }}/288</summary>
   <p>1 — был ввод с клавиатуры или мыши. 0 — ввод не обнаружен. Прочерк — нет данных. Учитываются и удалённые сеансы. Содержимое ввода не записывается.</p>
-  <div class="scroll">
-    <table aria-label="Ввод по пятиминутным интервалам">
-      <thead><tr><th>Час</th>{% for m in range(0,60,5) %}<th scope="col">:{{ '%02d'|format(m) }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for h in range(24) %}
-        <tr><th scope="row">{{ '%02d'|format(h) }}</th>
-          {% for n in range(12) %}
-            {% set bit = strip.inputs.get(h*12+n) %}
-            <td class="input-{{ bit if bit is not none else 'missing' }}" title="{{ '%02d:%02d'|format(h,n*5) }} UTC+3">{{ bit if bit is not none else '—' }}</td>
-          {% endfor %}
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% set inputs = strip.inputs %}{% include "input_day.html" %}
 </details>
 {% endif %}

@@ -1,0 +1,54 @@
+<h1>Активность пользователей</h1>
+<p class="secondary">Ввод с клавиатуры или мыши по компьютерам, включая удалённые сеансы. По этим данным нельзя определить конкретного пользователя или продолжительность работы.</p>
+<form method="get" class="log-search archive-filters">
+  <input type="hidden" name="view" value="input-activity">
+  <label>Компьютер <input type="search" name="computer" value="{{ host }}" maxlength="120" placeholder="Все ПК или точное имя"></label>
+  <label>Дата <input type="date" name="day" value="{{ day }}" required></label>
+  <label>Период <select name="period">
+    {% for key, label in [('day','День'),('week','Неделя'),('month','Месяц')] %}
+      <option value="{{ key }}" {% if period == key %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  <button class="button">Показать</button>
+  <a href="{{ url_for('index',view='input-activity',period=period,day=day) }}">Все ПК</a>
+</form>
+<h2>{{ host or 'Все ПК' }} · {{ days[0].strftime('%d.%m.%Y') }}{% if days|length > 1 %} – {{ days[-1].strftime('%d.%m.%Y') }}{% endif %} · UTC+3</h2>
+{% if notice %}<p role="alert">{{ notice }}</p>
+{% elif not host %}
+  <p>Показаны ПК с отчётами за период. Выберите имя для просмотра диаграммы. Все значения — число пятиминутных интервалов.</p>
+  <div class="panel scroll"><table>
+    <thead><tr><th>Компьютер</th><th>С вводом</th><th>Без ввода</th><th>Нет данных</th><th>Последний интервал</th></tr></thead>
+    <tbody>{% for pc, yes, no, last in hosts %}
+      <tr><td><a href="{{ url_for('index',view='input-activity',period=period,day=day,computer=pc) }}">{{ pc }}</a></td>
+      <td>{{ yes }}</td><td>{{ no }}</td><td>{{ [0,elapsed-yes-no]|max }}</td><td>{{ last.strftime('%d.%m %H:%M') }}</td></tr>
+    {% else %}<tr><td colspan="5">Нет отчётов за выбранный период.</td></tr>{% endfor %}</tbody>
+  </table></div>
+{% else %}
+  <div class="metrics">
+    <div><span>Интервалов с вводом</span><strong>{{ ones }}</strong></div>
+    <div><span>Без ввода</span><strong>{{ zeros }}</strong></div>
+    <div><span>Нет данных за прошедшие интервалы</span><strong>{{ [0,elapsed-ones-zeros]|max }}</strong></div>
+  </div>
+  {% if not cells %}<p>Отчётов нет. Проверьте имя ПК и настройку сбора данных в агенте.</p>{% endif %}
+  <div class="panel input-history">
+    {% if period == 'day' %}
+      <p>1 — был ввод · 0 — ввода не было · прочерк — нет отчёта. Время указывает начало интервала.</p>
+      {% set inputs = cells %}{% include "input_day.html" %}
+    {% else %}
+      <p>В каждом часу показано число интервалов с вводом и число полученных отчётов из 12. Прочерк — нет отчётов. Выберите дату, чтобы открыть день.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>День</th>{% for h in range(24) %}<th>{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for d in days %}
+          {% set offset = loop.index0 * 288 %}
+          <tr><th><a href="{{ url_for('index',view='input-activity',computer=host,day=d) }}">{{ d.strftime('%d.%m') }}</a></th>
+          {% for h in range(24) %}
+            {% set begin = offset+h*12 %}
+            {% set stats = namespace(n=0, yes=0) %}
+            {% for i in range(begin,begin+12) if i in cells %}{% set stats.n=stats.n+1 %}{% set stats.yes=stats.yes+cells[i] %}{% endfor %}
+            <td class="input-{{ '1' if stats.yes else '0' if stats.n else 'missing' }}">{{ (stats.yes|string ~ '/' ~ stats.n|string) if stats.n else '—' }}</td>
+          {% endfor %}</tr>
+        {% endfor %}</tbody>
+      </table></div>
+    {% endif %}
+  </div>
+{% endif %}

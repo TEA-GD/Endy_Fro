@@ -41,6 +41,8 @@ def ksc_group_filter(columns):
 def event_sources(connection, tables, visible_columns, time_columns, *, ksc_identity_only=False, include_other_tables=False, search_all_fields=False, labels=None):
     queries = []
     for schema, table, oid in tables:
+        if (schema, table) == ("public", "input_activity"):
+            continue
         standard = DATASETS.get(table) if schema == "public" else None
         known_dataset = standard is not None
         if not known_dataset and not include_other_tables:

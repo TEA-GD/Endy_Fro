@@ -38,7 +38,7 @@ def process_lines(records, columns, day):
     return lines
 
 
-def event_strip(connection, host, day):
+def event_strip(connection, host, day, tables=()):
     """Independent of the lifetime parser. Never infer runtime between samples."""
     import psycopg
     start, end = day_bounds(day)
@@ -68,4 +68,12 @@ def event_strip(connection, host, day):
         latest = last
         if context_at:
             snapshot = context_at
+    if any(t[:2] == ("public", "input_activity") for t in tables):
+        with connection.transaction():
+            for stamp, bit in connection.execute("""
+                SELECT interval_start, activity FROM public.input_activity
+                WHERE host=lower(%s) AND interval_start >= %s AND interval_start < %s
+            """, (host, start, end)):
+                index = int((stamp-start).total_seconds()//300)
+                inputs[index] = max(bit, inputs.get(index, 0))
     return {"counts": counts, "latest": latest, "snapshot": snapshot, "inputs": inputs}

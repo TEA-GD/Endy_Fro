@@ -148,7 +148,7 @@ def ip_view(connection, tables, database, csv_download):
         with connection.transaction():
             if host and grouped:
                 connection.execute("SET LOCAL jit = off")
-                strip = event_strip(connection, host, day)
+                strip = event_strip(connection, host, day, tables)
                 connection.execute("SET LOCAL statement_timeout = '15s'")
                 available = any(row[:2] == ("public", "Processlifetimes") for row in tables)
                 rows = connection.execute(process_groups(available), params).fetchall()
