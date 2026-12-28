@@ -15,7 +15,7 @@ files required to build them from this repository.
 
 Use the existing agent configuration and spool when upgrading a PC.
 For the plaintext receiver, use it only on the trusted network and leave the
-TLS and token settings unset. The [server setup guide](../ingestion/ENDY-AGENT.md)
+TLS and token settings unset. The [server setup guide](../../server/ingestion/ENDY-AGENT.md)
 covers collector installation and archive imports. For authenticated
 connections see [Endy modes](ENDY.md).
 

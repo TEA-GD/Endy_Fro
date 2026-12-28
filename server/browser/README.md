@@ -20,7 +20,7 @@ Values that start like formulas are prefixed with an apostrophe in the file.
 
 ## Install on the web server
 
-Use Python 3.10 or newer. From the repository root:
+Use Python 3.10 or newer. From the `server/` directory:
 
 ```sh
 python3 -m venv .browser-venv

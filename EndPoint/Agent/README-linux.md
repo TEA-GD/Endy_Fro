@@ -34,7 +34,7 @@ You need Debian 12/13 amd64, .NET 10 SDK, `dpkg-deb` and access to NuGet for the
 build. The package is self-contained; the server does not need an SDK to run it
 when you build the package on another machine of the same release.
 
-From the existing repository root:
+From the existing `EndPoint/` directory:
 
 ```bash
 git pull --ff-only

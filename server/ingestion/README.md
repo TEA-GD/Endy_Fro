@@ -16,12 +16,12 @@ For remote PostgreSQL, set `LOG_ADMIN_DATABASE_URL` before installing Endy and `
 
 Set `ENDY_PREFIX` to an absolute path to choose a different installation location. Use the same prefix for both installers. Run the corresponding installer again to update Endy or 2FA. The database stays in PostgreSQL. The saved local connection contains the database and role names and does not contain a password.
 
-To prepare two independent bundles from the repository root:
+To prepare two independent bundles from the `server/` directory:
 
 ```bash
-git archive --format=tar.gz --output=endy-linux.tar.gz HEAD \
+git archive --format=tar.gz --output=endy-linux.tar.gz HEAD:server \
   ingestion/install-endy.sh ingestion/import_logs.py ingestion/requirements.txt
-git archive --format=tar.gz --output=endy-2fa-linux.tar.gz HEAD \
+git archive --format=tar.gz --output=endy-2fa-linux.tar.gz HEAD:server \
   ingestion/install-2fa.sh ingestion/cef.py ingestion/schema.sql
 ```
 

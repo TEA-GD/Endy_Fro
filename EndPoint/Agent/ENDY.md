@@ -21,7 +21,7 @@ dotnet build Agent/src/WatcherAgent -c Release --no-self-contained -p:PublishSin
 dotnet Agent/src/WatcherAgent/bin/Release/net10.0/WatcherAgent.dll --config /absolute/path/to/agent.json
 ```
 
-Deploy the [Endy receiver](https://github.com/TEA-GD/Endy_Fro/blob/add-endy-agent/ingestion/ENDY-AGENT.md)
+Deploy the [Endy receiver](../../server/ingestion/ENDY-AGENT.md)
 first. Then stop the installed agent and open its protected configuration file:
 `C:\ProgramData\WatcherAgent\agent.json` on Windows or
 `/etc/watcher-agent/agent.json` on Linux. Keep the existing `agent_id`,
@@ -60,11 +60,11 @@ category, and set these destination properties:
 
 Remove any existing `endy_token` property, keep the receiver certificate
 trusted on the endpoint, and restart the agent. See the
-[receiver's IP authorization instructions](https://github.com/TEA-GD/Endy_Fro/blob/add-endy-agent/ingestion/ENDY-AGENT.md#token-free-mode-on-a-trusted-lan-or-vpn).
+[receiver's IP authorization instructions](../../server/ingestion/ENDY-AGENT.md#token-free-mode-on-a-trusted-lan-or-vpn).
 
 ## Connect without a token when the IP changes
 
-Use the receiver's [mutual TLS mode](https://github.com/TEA-GD/Endy_Fro/blob/add-endy-agent/ingestion/ENDY-AGENT.md#token-free-mode-for-dynamic-ips).
+Use the receiver's [mutual TLS mode](../../server/ingestion/ENDY-AGENT.md#token-free-mode-for-dynamic-ips).
 Keep the existing agent ID and spool. On Windows, enroll the endpoint's
 client certificate in **Local Computer → Personal** with its private key
 accessible to the agent's service account. The installed Windows agent

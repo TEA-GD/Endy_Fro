@@ -13,7 +13,7 @@ remains available in PostgreSQL.
 
 ## Switch the existing rsyslog listeners
 
-On the Endy server, from the repository root:
+On the Endy server, from the `server/` directory:
 
 ```sh
 sudo install -m 0644 ingestion/endy-daily-archives-rsyslog.conf \

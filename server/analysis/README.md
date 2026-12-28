@@ -6,7 +6,7 @@ it to a separate PostgreSQL database or an HTTPS JSON receiver.
 
 ## Set up the source and destination
 
-From the repository root, use the ingestion virtual environment or install
+From the `server/` directory, use the ingestion virtual environment or install
 `ingestion/requirements.txt` in a Python virtual environment.
 
 Set `LOG_DATABASE_URL` to the collector database using the source setup account.

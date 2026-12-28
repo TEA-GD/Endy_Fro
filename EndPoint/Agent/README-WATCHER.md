@@ -18,7 +18,7 @@ Regression checks:
 dotnet run --project tests/InstallerUpdate -c Release
 ```
 
-Run from the repository root in an elevated Windows terminal to exercise the actual explicit-deny NTFS ACL and sharing-lock checks. Portable preservation/replacement checks also run on Linux; Linux cannot validate the Windows ACL repair itself.
+Run from the `EndPoint/` directory in an elevated Windows terminal to exercise the actual explicit-deny NTFS ACL and sharing-lock checks. Portable preservation/replacement checks also run on Linux; Linux cannot validate the Windows ACL repair itself.
 
 ## Launch and stop controls
 

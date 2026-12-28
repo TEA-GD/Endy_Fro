@@ -1,4 +1,4 @@
-"""Run from the repository root with PYTHONPATH=. and pgserver installed."""
+"""Run from the server directory with PYTHONPATH=. and pgserver installed."""
 import csv, io, re
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
