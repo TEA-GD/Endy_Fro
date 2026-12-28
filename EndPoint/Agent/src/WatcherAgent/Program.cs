@@ -71,7 +71,13 @@ internal static class Program
                     : "/etc/watcher-agent/agent.json");
             if (args.Contains("--help"))
             {
-                Console.WriteLine("WatcherAgent [--config PATH] [--once]");
+                Console.WriteLine("WatcherAgent [--config PATH] [--once] | --enable-process-audit (Windows administrator)");
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--enable-process-audit")
+            {
+                ProcessAudit.Enable(RunCommand);
+                Console.WriteLine("Process Creation success auditing verified (Security 4688).");
                 return 0;
             }
             AgentConfig cfg = JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(configPath))

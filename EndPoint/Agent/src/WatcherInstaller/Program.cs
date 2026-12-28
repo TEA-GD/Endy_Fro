@@ -410,6 +410,16 @@ internal sealed class InstallerForm : Form
             log("Updated protected configuration: "+config);
 
             RegisterStartupTask(agentExe,config,log);
+            log("Checking local Process Creation success auditing for Security event 4688.");
+            try
+            {
+                Run(agentExe, "--enable-process-audit");
+                log("Process Creation success auditing verified. Domain policy can override it.");
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or System.ComponentModel.Win32Exception)
+            {
+                log("WARNING: Could not verify Security 4688. Creator accounts may be missing. " + ex.Message);
+            }
             Run("schtasks.exe","/Run","/TN",TaskName);
             installed=true;
             log("Created and started Windows task: "+TaskName);
