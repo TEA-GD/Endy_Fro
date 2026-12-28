@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS public.web_history (
  source text NOT NULL CHECK (source IN ('browser','proxy','dns')),
  event_key varchar(64) NOT NULL UNIQUE
 );
+ALTER TABLE public.web_history ADD COLUMN IF NOT EXISTS browser text;
 CREATE INDEX IF NOT EXISTS web_time ON public.web_history(occurred_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS web_pc ON public.web_history(lower(computer),occurred_at);
 CREATE INDEX IF NOT EXISTS web_account ON public.web_history(lower(account),occurred_at);

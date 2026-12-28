@@ -33,6 +33,12 @@ def test_web_history():
                 db.execute('CREATE ROLE endy_reader')
                 db.execute(script)
                 db.execute(script)
+                from EndyAgentEvents import create_events_table, INSERT
+                from agent_receiver import normalize_event
+                create_events_table(db)
+                migration = Path('ingestion/maintenance/browser-dns.sql').read_text()
+                db.execute(migration)
+                db.execute(migration)
                 db.execute('SET ROLE endy_reader')
                 db.execute('SELECT * FROM public.web_history')
 
@@ -55,6 +61,16 @@ def test_web_history():
             assert 'Самые посещаемые сайты' not in view(source='dns')
             csv = view(computer='pc1',account='alice',domain='example.org',download='csv')
             assert 'Alice' in csv and 'x.test' not in csv and len(csv.splitlines())==2
+            with psycopg.connect(server.get_uri(),autocommit=True) as db:
+                for i in (1,2):
+                    event = dict(EVENT_TYPE="BROWSER_DNS", MONITORED_HOST="PC2",
+                                 EVENT_ID=f"12345678-1234-1234-1234-12345678901{i}",
+                                 TIMESTAMP_UTC="2026-02-01T01:02:03Z", DOMAIN="news.test",
+                                 ACCOUNT="Ann", PROCESS_NAME="firefox.exe")
+                    db.execute(INSERT,normalize_event(event,"PC2"))
+            result = view(browser="Firefox.exe",source="dns",download="csv")
+            assert len(result.splitlines()) == 2 and "news.test,dns,firefox.exe" in result
+            assert "Ann" in view(browser="firefox.exe")
         finally:
             server.cleanup()
 

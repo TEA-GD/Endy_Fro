@@ -130,6 +130,7 @@ internal static class Program
     private static void Run(AgentConfig cfg, bool once, CancellationToken stoppingToken, UploadWorker? uploader)
     {
         Dictionary<string, Connection>? previous = null;
+        var dns = cfg.collect_browser_dns && OperatingSystem.IsWindows() ? new BrowserDns() : null;
         var input = cfg.collect_input_activity && OperatingSystem.IsWindows() && !once
             ? new InputActivity() : null;
         DateTimeOffset lastHeartbeat = DateTimeOffset.MinValue;
@@ -139,6 +140,8 @@ internal static class Program
             var snapshot = DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffZ", CultureInfo.InvariantCulture);
             try
             {
+                if (dns != null && OperatingSystem.IsWindows())
+                    dns.Poll(cfg, rows => { QueueBatch(cfg.spool_dir, rows); uploader?.Wake(); });
                 if (input?.Poll(cfg.agent_id) is { } bit)
                 {
                     bit["DEVICE_CATEGORY"] = cfg.device_category;

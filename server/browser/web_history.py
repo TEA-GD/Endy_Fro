@@ -26,7 +26,7 @@ def web_report(db, tables, database, page, download, export):
     filters = dict(view='web-history', period=period, day=day.isoformat(), source=source)
     where = ' FROM public.web_history WHERE occurred_at >= %s AND occurred_at < %s'
     params = [first,end]
-    for field in ('computer','account','domain'):
+    for field in ('computer','account','domain','browser'):
         value = request.args.get(field,'').strip()
         if len(value)>255 or '\x00' in value:
             abort(400)
@@ -45,10 +45,10 @@ def web_report(db, tables, database, page, download, export):
         try:
             with db.transaction():
                 db.execute("SET LOCAL statement_timeout = '60s'")
-                query = ('SELECT occurred_at,computer,account,domain,source' + where
+                query = ('SELECT occurred_at,computer,account,domain,source,browser' + where
                          + ' ORDER BY occurred_at DESC,id DESC')
                 if download:
-                    return export(db,query,params,['occurred_at','computer','account','domain','source'],
+                    return export(db,query,params,['occurred_at','computer','account','domain','source','browser'],
                                   f'web-{first}.csv')
                 rows = db.execute(query+' LIMIT 100 OFFSET %s',params+[(page-1)*100]).fetchall()
                 unit = 'hour' if period=='day' else 'day'
@@ -66,6 +66,8 @@ def web_report(db, tables, database, page, download, export):
                                       " AND source<>'browser' GROUP BY domain ORDER BY 2 DESC,1 LIMIT 10",params).fetchall()
                 ctx.update(rows=rows,totals=totals,total=sum(totals.values()),bars=bars,
                            peak=max(bars.values()) or 1,top=top,requests_top=requests)
+        except errors.UndefinedColumn:
+            ctx['notice'] = 'Установите обновление browser-dns.sql для таблицы public.web_history.'
         except errors.QueryCanceled:
             ctx['notice'] = 'Запрос занял слишком много времени. Выберите день или конкретный ПК.'
     return render_template('index.html',**ctx)

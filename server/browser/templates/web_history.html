@@ -9,7 +9,7 @@
     {% for val,name in options.items() %}<option value="{{ val }}" {% if val==f[key] %}selected{% endif %}>{{ name }}</option>{% endfor %}
   </select></label>
   {% endfor %}
-  {% for key,title in [('computer','Компьютер / IP'),('account','Пользователь'),('domain','Домен')] %}
+  {% for key,title in [('computer','Компьютер / IP'),('account','Пользователь'),('domain','Домен'),('browser','Браузер (exe)')] %}
   <label>{{ title }}<input name="{{ key }}" value="{{ f[key] }}" placeholder="Точное значение"></label>
   {% endfor %}
   <button>Показать</button><button name="download" value="csv">Скачать CSV</button>
@@ -32,7 +32,7 @@
 Страница {{ page }}
 {% if page*100<total %}<a href="{{ url_for('index',page=page+1,**f) }}">Далее →</a>{% endif %}
 </div>
-<div class="web-scroll"><table><thead><tr><th>Время UTC+3</th><th>ПК / IP</th><th>Пользователь</th><th>Домен</th><th>Источник</th></tr></thead>
-<tbody>{% for ts,pc,user,domain,src in rows %}<tr><td>{{ ts.strftime('%d.%m.%Y %H:%M:%S') }}</td><td>{{ pc }}</td><td>{{ user or '—' }}</td><td>{{ domain }}</td><td>{{ sources[src] }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="web-scroll"><table><thead><tr><th>Время UTC+3</th><th>ПК / IP</th><th>Пользователь</th><th>Домен</th><th>Источник</th><th>Браузер</th></tr></thead>
+<tbody>{% for ts,pc,user,domain,src,exe in rows %}<tr><td>{{ ts.strftime('%d.%m.%Y %H:%M:%S') }}</td><td>{{ pc }}</td><td>{{ user or '—' }}</td><td>{{ domain }}</td><td>{{ sources[src] }}</td><td>{{ exe or '—' }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p>За выбранный период записей нет.</p>{% endif %}
 {% endif %}
