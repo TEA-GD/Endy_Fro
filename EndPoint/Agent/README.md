@@ -39,3 +39,11 @@ For an existing updated agent, run `& "C:\Program Files\Watcher\Agent\WatcherAge
  The agent needs read access to Security event 4688. Command line recording is unnecessary. The agent matches the creator subject by PID, executable path and creation time within one second. It checks at most 512 recent events within five minutes with a time budget. An account can belong to an automated task or service. This match alone cannot identify a human operator.
 
 Linux snapshots record the effective UID, including root. They do not identify the launch account. The lifetime parser keeps the first available account per launch. Snapshot gaps, protected processes, missed audit events and older agents can leave these values unknown. The default lifetime timer runs every ten minutes. Account names are included in process metadata. Restrict portal and collector access accordingly.
+
+## Optional Windows input activity
+
+The installer checkbox **Report keyboard or mouse activity every 5 minutes** is off by default. Install / Update saves the selection as `collect_input_activity` in agent.json. Clear the box and update to stop future reporting. Notify users and confirm the deployment is authorized before enabling it.
+
+The Windows x64 agent checks the OS last-input time in active desktop and Remote Desktop sessions in its regular polling loop. It uses no keyboard hooks and collects no keys, text, pointer positions, click details or counts. One PC-wide event is sent for each observed, completed clock interval (00:00–00:05, 00:05–00:10, etc.). The time is the interval start. INPUT_5M_1 means input was observed and INPUT_5M_0 means no input was observed with sufficient coverage. Only the bit and standard host, category, interval and event ID metadata enter the upload queue and Endy database. Exact last-input times and session IDs are not sent.
+
+In Processlifetimes or IP-подключения → По процессам expand Активность ввода. Gaps, unsupported sessions, no active session, restarts and ambiguous boundaries can leave an interval blank. The first partial interval can report observed activity but cannot establish inactivity. The signal can include automated input and does not establish a person's identity, presence or productivity. Historical activity cannot be recovered. Linux does not collect this signal.

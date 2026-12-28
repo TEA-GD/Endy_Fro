@@ -145,3 +145,10 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
 .process-slot.observed { background: #12805a; }
 .event-strip { margin-top: .25rem; gap: 1px; }
 .event-strip .process-slot { min-width: 0; }
+.input-history { margin: .8rem 0; padding: .8rem; }
+.input-history summary { cursor: pointer; font-weight: 600; }
+.input-history td, .input-history th { min-width: 2.6rem; text-align: center; padding: .35rem; }
+.input-history tbody th { position: static; }
+.input-1 { background: #c6efd8; color: #08472c; font-weight: bold; }
+.input-0 { background: #e6edf4; color: #27374a; }
+.input-missing { color: var(--quiet); }

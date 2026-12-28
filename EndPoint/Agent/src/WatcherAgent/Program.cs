@@ -130,6 +130,8 @@ internal static class Program
     private static void Run(AgentConfig cfg, bool once, CancellationToken stoppingToken, UploadWorker? uploader)
     {
         Dictionary<string, Connection>? previous = null;
+        var input = cfg.collect_input_activity && OperatingSystem.IsWindows() && !once
+            ? new InputActivity() : null;
         DateTimeOffset lastHeartbeat = DateTimeOffset.MinValue;
         do
         {
@@ -137,6 +139,12 @@ internal static class Program
             var snapshot = DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffZ", CultureInfo.InvariantCulture);
             try
             {
+                if (input?.Poll(cfg.agent_id) is { } bit)
+                {
+                    bit["DEVICE_CATEGORY"] = cfg.device_category;
+                    try { QueueBatch(cfg.spool_dir, [bit]); uploader?.Wake(); }
+                    catch (IOException) { Console.Error.WriteLine("Activity interval could not be queued."); }
+                }
                 var current = Collect(cfg.collect_udp);
                 // Retain the first estimate for the lifetime of an observed socket;
                 // its listener may close before the accepted connection disappears.

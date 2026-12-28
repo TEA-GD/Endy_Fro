@@ -45,17 +45,27 @@ def event_strip(connection, host, day):
     try:
         with connection.transaction():
             rows = connection.execute("""
-                SELECT floor(extract(epoch FROM (occurred_at - %s::timestamptz))/1800)::int,
+                SELECT floor(extract(epoch FROM (occurred_at - %s::timestamptz))/300)::int,
+                       CASE event_type WHEN 'INPUT_5M_1' THEN 1 WHEN 'INPUT_5M_0' THEN 0 END,
                        count(*), max(occurred_at),
                        max(occurred_at) FILTER (WHERE event_type = 'PROCESS_CONTEXT')
                 FROM public.agent_events
                 WHERE lower(host) = lower(%s) AND occurred_at >= %s AND occurred_at < %s
                   AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
-                       OR event_type IN ('PROCESS_CONTEXT','PROCESS_START','PROCESS_EXIT'))
-                GROUP BY 1 ORDER BY 1
+                       OR event_type IN ('PROCESS_CONTEXT','PROCESS_START','PROCESS_EXIT','INPUT_5M_0','INPUT_5M_1'))
+                GROUP BY 1, 2 ORDER BY 1
             """, (start, host, start, end)).fetchall()
     except psycopg.errors.QueryCanceled:
         return {"timeout": True}
-    return {"counts": {slot: count for slot, count, _, _ in rows},
-            "latest": rows[-1][2] if rows else None,
-            "snapshot": max((r[3] for r in rows if r[3]), default=None)}
+    counts, inputs = {}, {}
+    latest = snapshot = None
+    for index, bit, count, last, context_at in rows:
+        if bit is not None:
+            inputs[index] = max(bit, inputs.get(index, 0))
+            continue
+        slot = index // 6
+        counts[slot] = counts.get(slot, 0) + count
+        latest = last
+        if context_at:
+            snapshot = context_at
+    return {"counts": counts, "latest": latest, "snapshot": snapshot, "inputs": inputs}

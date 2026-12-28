@@ -47,7 +47,7 @@ internal static class InstallationFiles
         File.SetAttributes(path,File.GetAttributes(path)&~FileAttributes.ReadOnly);
     }
 
-    internal static string MergeConfiguration(string? existing,string agentId,string collectorHost,int collectorPort,bool collectUdp,string defaultSpool,string? category=null)
+    internal static string MergeConfiguration(string? existing,string agentId,string collectorHost,int collectorPort,bool collectUdp,string defaultSpool,string? category=null, bool? inputActivity=null)
     {
         var settings=existing is null?new JsonObject():JsonNode.Parse(existing) as JsonObject
             ??throw new InvalidDataException("Existing agent.json must be a JSON object; it was not overwritten.");
@@ -55,6 +55,7 @@ internal static class InstallationFiles
         settings["agent_id"]=agentId;
         settings["collector_host"]=collectorHost;
         settings["collector_port"]=collectorPort;
+        if(inputActivity.HasValue) settings["collect_input_activity"]=inputActivity.Value;
         settings["collect_udp"]=collectUdp;
         if(string.IsNullOrWhiteSpace(settings["spool_dir"]?.GetValue<string>()))settings["spool_dir"]=defaultSpool;
         return settings.ToJsonString(new System.Text.Json.JsonSerializerOptions{WriteIndented=true});

@@ -1,0 +1,82 @@
+diff --git a/browser/process_timeline.py b/browser/process_timeline.py
+index 266f16b..534e87e 100644
+--- a/browser/process_timeline.py
++++ b/browser/process_timeline.py
+@@ -45,17 +45,27 @@ def event_strip(connection, host, day):
+     try:
+         with connection.transaction():
+             rows = connection.execute("""
+-                SELECT floor(extract(epoch FROM (occurred_at - %s::timestamptz))/1800)::int,
++                SELECT floor(extract(epoch FROM (occurred_at - %s::timestamptz))/300)::int,
++                       CASE event_type WHEN 'INPUT_5M_1' THEN 1 WHEN 'INPUT_5M_0' THEN 0 END,
+                        count(*), max(occurred_at),
+                        max(occurred_at) FILTER (WHERE event_type = 'PROCESS_CONTEXT')
+                 FROM public.agent_events
+                 WHERE lower(host) = lower(%s) AND occurred_at >= %s AND occurred_at < %s
+                   AND (nullif(trim(process_name), '') IS NOT NULL OR process_id IS NOT NULL
+-                       OR event_type IN ('PROCESS_CONTEXT','PROCESS_START','PROCESS_EXIT'))
+-                GROUP BY 1 ORDER BY 1
++                       OR event_type IN ('PROCESS_CONTEXT','PROCESS_START','PROCESS_EXIT','INPUT_5M_0','INPUT_5M_1'))
++                GROUP BY 1, 2 ORDER BY 1
+             """, (start, host, start, end)).fetchall()
+     except psycopg.errors.QueryCanceled:
+         return {"timeout": True}
+-    return {"counts": {slot: count for slot, count, _, _ in rows},
+-            "latest": rows[-1][2] if rows else None,
+-            "snapshot": max((r[3] for r in rows if r[3]), default=None)}
++    counts, inputs = {}, {}
++    latest = snapshot = None
++    for index, bit, count, last, context_at in rows:
++        if bit is not None:
++            inputs[index] = max(bit, inputs.get(index, 0))
++            continue
++        slot = index // 6
++        counts[slot] = counts.get(slot, 0) + count
++        latest = last
++        if context_at:
++            snapshot = context_at
++    return {"counts": counts, "latest": latest, "snapshot": snapshot, "inputs": inputs}
+diff --git a/browser/static/browser.css b/browser/static/browser.css
+index 574047e..f9f5a95 100644
+--- a/browser/static/browser.css
++++ b/browser/static/browser.css
+@@ -145,3 +145,10 @@ button.button { background: var(--surface); color: inherit; font-family: inherit
+ .process-slot.observed { background: #12805a; }
+ .event-strip { margin-top: .25rem; gap: 1px; }
+ .event-strip .process-slot { min-width: 0; }
++.input-history { margin: .8rem 0; padding: .8rem; }
++.input-history summary { cursor: pointer; font-weight: 600; }
++.input-history td, .input-history th { min-width: 2.6rem; text-align: center; padding: .35rem; }
++.input-history tbody th { position: static; }
++.input-1 { background: #c6efd8; color: #08472c; font-weight: bold; }
++.input-0 { background: #e6edf4; color: #27374a; }
++.input-missing { color: var(--quiet); }
+diff --git a/browser/templates/event_strip.html b/browser/templates/event_strip.html
+index 1e4e3d7..a007894 100644
+--- a/browser/templates/event_strip.html
++++ b/browser/templates/event_strip.html
+@@ -13,3 +13,24 @@
+   {% endif %}
+ </section>
+ {% endif %}
++{% if strip and strip.inputs %}
++<details class="panel input-history">
++  <summary>Активность ввода · 5 минут · UTC+3 · С вводом: {{ strip.inputs.values()|sum }} · Без ввода: {{ strip.inputs|length - strip.inputs.values()|sum }} · Получено: {{ strip.inputs|length }}/288</summary>
++  <p>1 — был ввод с клавиатуры или мыши. 0 — ввод не обнаружен. Прочерк — нет данных. Учитываются и удалённые сеансы. Содержимое ввода не записывается.</p>
++  <div class="scroll">
++    <table aria-label="Ввод по пятиминутным интервалам">
++      <thead><tr><th>Час</th>{% for m in range(0,60,5) %}<th scope="col">:{{ '%02d'|format(m) }}</th>{% endfor %}</tr></thead>
++      <tbody>
++      {% for h in range(24) %}
++        <tr><th scope="row">{{ '%02d'|format(h) }}</th>
++          {% for n in range(12) %}
++            {% set bit = strip.inputs.get(h*12+n) %}
++            <td class="input-{{ bit if bit is not none else 'missing' }}" title="{{ '%02d:%02d'|format(h,n*5) }} UTC+3">{{ bit if bit is not none else '—' }}</td>
++          {% endfor %}
++        </tr>
++      {% endfor %}
++      </tbody>
++    </table>
++  </div>
++</details>
++{% endif %}

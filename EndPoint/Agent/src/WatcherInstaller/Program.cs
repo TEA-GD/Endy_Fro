@@ -43,6 +43,7 @@ internal sealed class InstallerForm : Form
     private bool _operationInProgress;
     private readonly CheckBox _deleteData = new();
     private readonly ComboBox _category = new();
+    private readonly CheckBox _inputActivity = new();
     private readonly CheckBox _collectUdp = new();
 
     public InstallerForm()
@@ -91,9 +92,12 @@ internal sealed class InstallerForm : Form
         _collectUdp.SetBounds(20, 240, 624, 24);
         _collectUdp.Checked = true;
         Controls.Add(_collectUdp);
+        _inputActivity.Text = "Report keyboard or mouse activity every 5 minutes (0/1 only, no keys)";
+        _inputActivity.SetBounds(20, 265, 624, 24);
+        Controls.Add(_inputActivity);
         Controls.Add(new Label {
             Text = "Collector transport: plain TCP; no TLS, no certificates, no tokens. Restrict collector access.",
-            Location = new Point(20, 272), Size = new Size(620, 44)
+            Location = new Point(20, 291), Size = new Size(620, 32)
         });
 
         Controls.Add(new Label {
@@ -152,6 +156,7 @@ internal sealed class InstallerForm : Form
                 _collectorPort.Value=saved.collector_port;
                 _agentId.Text=saved.agent_id;
                 _collectUdp.Checked=saved.collect_udp;
+                _inputActivity.Checked=saved.collect_input_activity;
                 _category.SelectedIndex=Array.IndexOf(WatcherShared.DeviceCategories.Values,saved.device_category);
             }
         }
@@ -179,6 +184,7 @@ internal sealed class InstallerForm : Form
         string collectorHost = _collectorHost.Text.Trim();
         int collectorPort = (int)_collectorPort.Value;
         bool collectUdp = _collectUdp.Checked;
+        bool inputActivity = _inputActivity.Checked;
         try { new AgentConfig { collector_host = collectorHost, collector_port = collectorPort }.ValidateCollector(); }
         catch (ArgumentException ex)
         {
@@ -190,7 +196,7 @@ internal sealed class InstallerForm : Form
         Log("Installing agent for " + id + " ...");
         try
         {
-            await Task.Run(() => Install(id, collectorHost, collectorPort, collectUdp, category, Log));
+            await Task.Run(() => Install(id, collectorHost, collectorPort, collectUdp, inputActivity, category, Log));
             Log("SUCCESS: Agent installed and startup task launched. No tokens are used.");
             MessageBox.Show(this,
                 "Watcher Agent installed.\n\n" +
@@ -254,7 +260,7 @@ internal sealed class InstallerForm : Form
         _operationInProgress = busy;
         _install.Enabled = !busy && _canInstall;
         _start.Enabled = _stop.Enabled = _uninstall.Enabled = _close.Enabled = !busy;
-        _deleteData.Enabled = _agentId.Enabled = _collectorHost.Enabled = _collectorPort.Enabled = _collectUdp.Enabled = _category.Enabled = !busy;
+        _deleteData.Enabled = _agentId.Enabled = _collectorHost.Enabled = _collectorPort.Enabled = _inputActivity.Enabled = _collectUdp.Enabled = _category.Enabled = !busy;
     }
 
     private async void ExecuteAgentControl(bool launch)
@@ -371,7 +377,7 @@ internal sealed class InstallerForm : Form
         _log.AppendText(Environment.NewLine + $"[{DateTime.Now:HH:mm:ss}] " + message);
     }
 
-    private static void Install(string agentId, string collectorHost, int collectorPort, bool collectUdp, string category, Action<string> log)
+    private static void Install(string agentId, string collectorHost, int collectorPort, bool collectUdp, bool inputActivity, string category, Action<string> log)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -387,7 +393,7 @@ internal sealed class InstallerForm : Form
         InstallationFiles.ProtectConfiguration(config,Run);
         string? existing=ReadExistingConfiguration(config,log);
         string defaultSpool=Path.Combine(DataDir,"spool");
-        string newSettings=InstallationFiles.MergeConfiguration(existing,agentId,collectorHost,collectorPort,collectUdp,defaultSpool,category);
+        string newSettings=InstallationFiles.MergeConfiguration(existing,agentId,collectorHost,collectorPort,collectUdp,defaultSpool,category,inputActivity);
         var cfg=JsonSerializer.Deserialize<AgentConfig>(newSettings)!;
         // Preserve a configured custom spool; never enumerate/delete pending files during update.
         if(Path.GetFullPath(cfg.spool_dir).Equals(Path.GetFullPath(defaultSpool),StringComparison.OrdinalIgnoreCase))

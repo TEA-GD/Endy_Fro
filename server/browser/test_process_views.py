@@ -91,6 +91,22 @@ def test_process_views():
                                             computer="pc1", day="2026-01-02")):
                 assert 'SYSTEM</td>' in result and 'user&lt;1&gt;</td>' in result
                 assert 'Нет данных' in result
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""
+                    INSERT INTO agent_events
+                        (source,event_id,occurred_at,host,event_type,message,details)
+                    SELECT 'pc1',gen_random_uuid(),t::timestamptz,'pc1',kind,'input','{}'
+                    FROM (VALUES ('2026-01-01 21:00Z','INPUT_5M_0'),
+                                 ('2026-01-02 20:55Z','INPUT_5M_1'),
+                                 ('2026-01-02 21:00Z','INPUT_5M_1')) v(t,kind)
+                """)
+            for result in (view(**pc), view(view="ip-timeline", mode="processes",
+                                            computer="pc1", day="2026-01-02")):
+                assert 'Получено: 2/288' in result
+                assert 'title="00:00 UTC+3">0</td>' in result
+                assert 'title="23:55 UTC+3">1</td>' in result
+                assert 'title="00:05 UTC+3">—</td>' in result
+                assert 'Последнее событие: 22:00:00' in result
         finally:
             server.cleanup()
 
