@@ -49,9 +49,10 @@ DETAIL = """
 """
 LIFETIMES = f"""
     UNION ALL
-    SELECT process_name, process_id, a, b, false, NULL::text, slot, path
+    SELECT process_name, process_id, a, b, false, NULL::text, slot, path, creator, owner_name
     FROM (
         SELECT {PROGRAM} AS process_name, process_id, nullif(trim(executable), '') AS path,
+               nullif(trim(started_by), '') AS creator, nullif(trim(running_as), '') AS owner_name,
                greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00' AS a,
                least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
                    AT TIME ZONE INTERVAL '+03:00' AS b
@@ -69,13 +70,13 @@ LIFETIMES = f"""
 def process_groups(with_lifetimes):
     # Point observations occupy exactly one slot. Only intervals need expansion.
     return f"""
-    WITH evidence(process_name, process_id, a, b, raw, peer, slot, path) AS (
+    WITH evidence(process_name, process_id, a, b, raw, peer, slot, path, creator, owner_name) AS (
         SELECT {PROGRAM}, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
                occurred_at AT TIME ZONE INTERVAL '+03:00', true,
                CASE WHEN ({REMOTE}) AND (%(peer)s = '' OR destination_ip = %(peer)s)
                     THEN destination_ip END,
                floor(extract(epoch FROM (occurred_at - %(start)s::timestamptz))/1800)::int,
-               nullif(trim(executable), '')
+               nullif(trim(executable), ''), NULL::text, NULL::text
         FROM public.agent_events
         WHERE lower(host) = lower(%(host)s)
           AND occurred_at >= %(start)s AND occurred_at < %(end)s
@@ -87,7 +88,9 @@ def process_groups(with_lifetimes):
            count(peer), count(DISTINCT peer), count(DISTINCT process_id),
            min(a), max(b), array_agg(DISTINCT slot),
            array_agg(DISTINCT slot) FILTER (WHERE raw), max(a) FILTER (WHERE raw),
-           array_agg(DISTINCT path ORDER BY path) FILTER (WHERE path IS NOT NULL)
+           array_agg(DISTINCT path ORDER BY path) FILTER (WHERE path IS NOT NULL),
+           array_agg(DISTINCT creator ORDER BY creator) FILTER (WHERE creator IS NOT NULL),
+           array_agg(DISTINCT owner_name ORDER BY owner_name) FILTER (WHERE owner_name IS NOT NULL)
     FROM evidence
     GROUP BY 1
     HAVING %(peer)s = '' OR count(peer) > 0

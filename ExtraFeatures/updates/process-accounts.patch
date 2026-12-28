@@ -1,0 +1,108 @@
+diff --git a/browser/ip_timeline.py b/browser/ip_timeline.py
+index b0409a7..6915144 100644
+--- a/browser/ip_timeline.py
++++ b/browser/ip_timeline.py
+@@ -49,9 +49,10 @@ DETAIL = """
+ """
+ LIFETIMES = f"""
+     UNION ALL
+-    SELECT process_name, process_id, a, b, false, NULL::text, slot, path
++    SELECT process_name, process_id, a, b, false, NULL::text, slot, path, creator, owner_name
+     FROM (
+         SELECT {PROGRAM} AS process_name, process_id, nullif(trim(executable), '') AS path,
++               nullif(trim(started_by), '') AS creator, nullif(trim(running_as), '') AS owner_name,
+                greatest(started_at, %(start)s) AT TIME ZONE INTERVAL '+03:00' AS a,
+                least(coalesce(ended_at, last_seen_at), %(end)s - interval '1 microsecond')
+                    AT TIME ZONE INTERVAL '+03:00' AS b
+@@ -69,13 +70,13 @@ LIFETIMES = f"""
+ def process_groups(with_lifetimes):
+     # Point observations occupy exactly one slot. Only intervals need expansion.
+     return f"""
+-    WITH evidence(process_name, process_id, a, b, raw, peer, slot, path) AS (
++    WITH evidence(process_name, process_id, a, b, raw, peer, slot, path, creator, owner_name) AS (
+         SELECT {PROGRAM}, process_id, occurred_at AT TIME ZONE INTERVAL '+03:00',
+                occurred_at AT TIME ZONE INTERVAL '+03:00', true,
+                CASE WHEN ({REMOTE}) AND (%(peer)s = '' OR destination_ip = %(peer)s)
+                     THEN destination_ip END,
+                floor(extract(epoch FROM (occurred_at - %(start)s::timestamptz))/1800)::int,
+-               nullif(trim(executable), '')
++               nullif(trim(executable), ''), NULL::text, NULL::text
+         FROM public.agent_events
+         WHERE lower(host) = lower(%(host)s)
+           AND occurred_at >= %(start)s AND occurred_at < %(end)s
+@@ -87,7 +88,9 @@ def process_groups(with_lifetimes):
+            count(peer), count(DISTINCT peer), count(DISTINCT process_id),
+            min(a), max(b), array_agg(DISTINCT slot),
+            array_agg(DISTINCT slot) FILTER (WHERE raw), max(a) FILTER (WHERE raw),
+-           array_agg(DISTINCT path ORDER BY path) FILTER (WHERE path IS NOT NULL)
++           array_agg(DISTINCT path ORDER BY path) FILTER (WHERE path IS NOT NULL),
++           array_agg(DISTINCT creator ORDER BY creator) FILTER (WHERE creator IS NOT NULL),
++           array_agg(DISTINCT owner_name ORDER BY owner_name) FILTER (WHERE owner_name IS NOT NULL)
+     FROM evidence
+     GROUP BY 1
+     HAVING %(peer)s = '' OR count(peer) > 0
+diff --git a/browser/templates/ip_timeline.html b/browser/templates/ip_timeline.html
+index d8a20ff..1aa043c 100644
+--- a/browser/templates/ip_timeline.html
++++ b/browser/templates/ip_timeline.html
+@@ -25,18 +25,21 @@
+ {% elif grouped %}
+   {% include "event_strip.html" %}
+   <h2>Активность процессов · {{ day }} UTC+3 · Групп: {{ ip_rows|length }}</h2>
++  <p class="secondary">Учётные записи собраны по всем запускам за день. Для каждого PID откройте Processlifetimes.</p>
+   <p>Синим отмечены 30-минутные интервалы с активностью процесса. Нажмите имя для просмотра сетевых событий.
+   {% if peer %}Показаны процессы с подключениями к {{ peer }}. <a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">Все процессы</a>{% endif %}</p>
+   <div class="panel scroll" tabindex="0">
+     <table>
+-      <thead><tr><th>Процесс</th><th>Полный путь</th><th>Сетевых событий</th><th>Уникальных IP</th><th>Разных PID</th>
++      <thead><tr><th>Процесс</th><th>Полный путь</th><th>Инициаторы запуска</th><th>Выполняется от имени</th><th>Сетевых событий</th><th>Уникальных IP</th><th>Разных PID</th>
+         <th><div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></th>
+       </tr></thead>
+       <tbody>
+-      {% for name, total, addresses, pids, first, last, slots, observed, latest, paths in ip_rows %}
++      {% for name, total, addresses, pids, first, last, slots, observed, latest, paths, creators, owners in ip_rows %}
+         <tr>
+           <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=name) }}">{{ name or 'Без имени' }}</a></td>
+           <td>{{ (paths or [])|join("\n") or "—" }}</td>
++          <td>{{ (creators or [])|join("\n") or "Нет данных" }}</td>
++          <td>{{ (owners or [])|join("\n") or "Нет данных" }}</td>
+           <td>{{ total }}</td><td>{{ addresses }}</td><td>{{ pids }}</td>
+           <td class="process-track-cell">
+             <div class="process-track" aria-hidden="true">
+@@ -52,7 +55,7 @@
+           </td>
+         </tr>
+       {% else %}
+-        <tr><td colspan="6">Нет записей за выбранный день.</td></tr>
++        <tr><td colspan="8">Нет записей за выбранный день.</td></tr>
+       {% endfor %}
+       </tbody>
+     </table>
+diff --git a/browser/templates/process_timeline.html b/browser/templates/process_timeline.html
+index 11a40eb..3f61eda 100644
+--- a/browser/templates/process_timeline.html
++++ b/browser/templates/process_timeline.html
+@@ -19,6 +19,7 @@
+   <section aria-labelledby="process-timeline-title">
+     <h2 id="process-timeline-title">Работа процессов · {{ process_host }} · {{ process_day }} UTC+3</h2>
+     <p class="secondary">Показано процессов: {{ process_rows|length }}. Каждый запуск — отдельная строка. Короткие запуски между снимками могут отсутствовать.</p>
++    <p class="secondary">Инициатор — учётная запись, создавшая процесс. Запуск мог быть автоматическим. Учётная запись процесса может отличаться.</p>
+     {% if term %}
+       <a class="button" href="{{ url_for('index', schema='public', table='Processlifetimes', process_host=process_host, process_day=process_day) }}">Показать все процессы за день</a>
+     {% endif %}
+@@ -31,12 +32,14 @@
+       <p class="secondary">Один блок — 30 минут. Синий блок означает, что процесс работал хотя бы часть этого интервала.</p>
+       <div class="panel scroll" tabindex="0" role="region" aria-label="Шкала процессов за сутки">
+         <table>
+-          <thead><tr><th>Процесс</th><th>Полный путь</th><th>PID</th><th>
++          <thead><tr><th>Процесс</th><th>Полный путь</th><th>PID</th><th>Инициатор запуска</th><th>Выполняется от имени</th><th>
+             <div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+           </th></tr></thead>
+           <tbody>
+             {% for row in process_rows %}
+               <tr><td>{{ row.process_name or row.executable or '—' }}</td><td>{{ row.executable or '—' }}</td><td>{{ row.process_id }}</td>
++                <td>{{ row.started_by or 'Нет данных' }}</td>
++                <td>{{ row.running_as or 'Нет данных' }}</td>
+                 <td class="process-track-cell">
+                   <div class="process-track" aria-hidden="true">
+                     {% for state in row.slots %}

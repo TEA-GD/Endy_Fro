@@ -25,18 +25,21 @@
 {% elif grouped %}
   {% include "event_strip.html" %}
   <h2>Активность процессов · {{ day }} UTC+3 · Групп: {{ ip_rows|length }}</h2>
+  <p class="secondary">Учётные записи собраны по всем запускам за день. Для каждого PID откройте Processlifetimes.</p>
   <p>Синим отмечены 30-минутные интервалы с активностью процесса. Нажмите имя для просмотра сетевых событий.
   {% if peer %}Показаны процессы с подключениями к {{ peer }}. <a href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, mode='processes') }}">Все процессы</a>{% endif %}</p>
   <div class="panel scroll" tabindex="0">
     <table>
-      <thead><tr><th>Процесс</th><th>Полный путь</th><th>Сетевых событий</th><th>Уникальных IP</th><th>Разных PID</th>
+      <thead><tr><th>Процесс</th><th>Полный путь</th><th>Инициаторы запуска</th><th>Выполняется от имени</th><th>Сетевых событий</th><th>Уникальных IP</th><th>Разных PID</th>
         <th><div class="process-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></th>
       </tr></thead>
       <tbody>
-      {% for name, total, addresses, pids, first, last, slots, observed, latest, paths in ip_rows %}
+      {% for name, total, addresses, pids, first, last, slots, observed, latest, paths, creators, owners in ip_rows %}
         <tr>
           <td><a class="button" href="{{ url_for('index', view='ip-timeline', computer=computer, day=day, peer=peer or none, program=name) }}">{{ name or 'Без имени' }}</a></td>
           <td>{{ (paths or [])|join("\n") or "—" }}</td>
+          <td>{{ (creators or [])|join("\n") or "Нет данных" }}</td>
+          <td>{{ (owners or [])|join("\n") or "Нет данных" }}</td>
           <td>{{ total }}</td><td>{{ addresses }}</td><td>{{ pids }}</td>
           <td class="process-track-cell">
             <div class="process-track" aria-hidden="true">
@@ -52,7 +55,7 @@
           </td>
         </tr>
       {% else %}
-        <tr><td colspan="6">Нет записей за выбранный день.</td></tr>
+        <tr><td colspan="8">Нет записей за выбранный день.</td></tr>
       {% endfor %}
       </tbody>
     </table>

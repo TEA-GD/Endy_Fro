@@ -27,6 +27,58 @@ try {
   @{entry_type='process';pid=[int]$_.ProcessId;name=[string]$_.Name;path=[string]$_.ExecutablePath;started_utc=$(if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')}else{''})}
  })
 }catch{$errorsFound+='process sampling failed'}
+# A process token and the creator's security principal can be different.
+# Bind both to a specific launch. Missing permissions must not drop the snapshot.
+$live=@{}
+foreach($row in $processes){
+ if($row.pid -gt 0 -and $row.started_utc){$live[[int]$row.pid]=$row}
+}
+try {
+ Get-Process -IncludeUserName -ErrorAction SilentlyContinue | ForEach-Object {
+  try {
+   $row=$live[$_.Id]
+   if($row -and $_.UserName -and
+      [math]::Abs(($_.StartTime.ToUniversalTime()-[datetime]::Parse($row.started_utc).ToUniversalTime()).TotalMilliseconds) -lt 1){
+    $row.running_as=[string]$_.UserName
+   }
+  }catch{}
+ }
+}catch{}
+# Read only recent process creation records. Keep no event body or command line.
+$clock=[Diagnostics.Stopwatch]::StartNew()
+try {
+ Get-WinEvent -FilterHashtable @{LogName='Security';Id=4688;StartTime=(Get-Date).AddMinutes(-5)} -MaxEvents 512 -ErrorAction Stop | ForEach-Object {
+  if($clock.ElapsedMilliseconds -lt 2000){
+   try {
+    $fields=@{}
+    foreach($field in ([xml]$_.ToXml()).Event.EventData.Data){
+     if($field.Name -in 'NewProcessId','NewProcessName','SubjectUserName','SubjectDomainName','SubjectUserSid'){
+      $fields[$field.Name]=$field.InnerText
+     }
+    }
+    $row=$live[[Convert]::ToInt32($fields.NewProcessId,16)]
+    if($row -and $row.path -and $row.path -eq $fields.NewProcessName -and
+       [math]::Abs(($_.TimeCreated.ToUniversalTime()-[datetime]::Parse($row.started_utc).ToUniversalTime()).TotalSeconds) -le 1){
+     $creator=switch($fields.SubjectUserSid){
+      'S-1-5-18' {'NT AUTHORITY\SYSTEM'}
+      'S-1-5-19' {'NT AUTHORITY\LOCAL SERVICE'}
+      'S-1-5-20' {'NT AUTHORITY\NETWORK SERVICE'}
+      default {
+       if($fields.SubjectUserName -and $fields.SubjectUserName -ne '-'){
+        if($fields.SubjectDomainName -and $fields.SubjectDomainName -ne '-'){"$($fields.SubjectDomainName)\$($fields.SubjectUserName)"}
+        else{$fields.SubjectUserName}
+       }
+      }
+     }
+     if($creator){
+      if($row.ContainsKey('started_by') -and $row.started_by -ne $creator){$row.started_by=''}
+      else{$row.started_by=$creator}
+     }
+    }
+   }catch{}
+  }
+ }
+}catch{}
 try {
  $processes+=@(Get-CimInstance Win32_Service -Filter "State='Running'" -ErrorAction Stop | ForEach-Object {
   @{entry_type='service';pid=[int]$_.ProcessId;name=[string]$_.Name;path='';started_utc=''}

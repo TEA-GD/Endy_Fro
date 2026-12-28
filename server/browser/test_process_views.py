@@ -9,7 +9,7 @@ import psycopg
 from werkzeug.security import generate_password_hash
 from app import create_app
 from ingestion.EndyAgentEvents import create_events_table
-from ingestion.process_lifetimes import SETUP
+from ingestion.process_lifetimes import SETUP, drain
 
 
 def test_process_views():
@@ -77,6 +77,20 @@ def test_process_views():
             assert 'observed" title="14:00 UTC+3' in groups
             assert 'observed" title="22:00 UTC+3' in groups
             assert 'Последнее событие: 22:00:00' in view(**pc)
+            with psycopg.connect(server.get_uri()) as db:
+                db.execute("""
+                    INSERT INTO agent_events
+                        (source,event_id,occurred_at,host,event_type,process_id,process_name,message,details)
+                    VALUES ('pc1',gen_random_uuid(),'2026-01-02 12:00Z','pc1','PROCESS_CONTEXT',
+                            500,'viewer.exe','test',jsonb_build_object('CONTEXT_JSON',
+                            jsonb_build_object('entry_type','process','started_utc','2026-01-02T11:00:00Z',
+                                               'started_by','SYSTEM','running_as','user<1>')::text))
+                """)
+                drain(db)
+            for result in (view(**pc), view(view="ip-timeline", mode="processes",
+                                            computer="pc1", day="2026-01-02")):
+                assert 'SYSTEM</td>' in result and 'user&lt;1&gt;</td>' in result
+                assert 'Нет данных' in result
         finally:
             server.cleanup()
 

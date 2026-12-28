@@ -27,3 +27,11 @@ connections see [Endy modes](ENDY.md).
 
 The solution for Visual Studio is `Agent\Watcher-Compiled-Installer.sln`.
 The agent sends process snapshots used by `Processlifetimes`.
+
+## Process accounts
+
+In Endy open Processlifetimes and select a computer and day. The portal shows the launch account and execution account separately. The grouped process view lists distinct accounts across launches. Use the individual PID history to see the pair for each launch.
+
+Windows snapshots read the process token account when available. For the creator, enable **Advanced Audit Policy Configuration → Detailed Tracking → Audit Process Creation → Success** on monitored PCs. The agent needs read access to Security event 4688. Command line recording is unnecessary. No policy changes are made by this installer. The agent matches the creator subject by PID, executable path and creation time within one second. It checks at most 512 recent events within five minutes with a time budget. An account can belong to an automated task or service. This match alone cannot identify a human operator.
+
+Linux snapshots record the effective UID, including root. They do not identify the launch account. The lifetime parser keeps the first available account per launch. Snapshot gaps, protected processes, missed audit events and older agents can leave these values unknown. The default lifetime timer runs every ten minutes. Account names are included in process metadata. Restrict portal and collector access accordingly.

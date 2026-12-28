@@ -27,8 +27,8 @@ internal static class NetworkContext
                     if(adapter.Name.StartsWith("tun")||adapter.Name.StartsWith("wg")||adapter.NetworkInterfaceType==NetworkInterfaceType.Ppp)type="vpn";
                     networks.Add(new(){{"adapter_id",adapter.Id},{"adapter_name",adapter.Name},{"network_type",type},{"network_name",names.GetValueOrDefault(adapter.Name,"")},{"connection_type",adapter.Description},{"state","Up"},{"addresses",string.Join(',',ip.UnicastAddresses.Select(a=>a.Address.ToString()))},{"gateway",string.Join(',',ip.GatewayAddresses.Select(a=>a.Address.ToString()))}});
                 }
-                foreach(var process in Process.GetProcesses())using(process){try{string path="",start="";try{path=process.MainModule?.FileName??"";start=process.StartTime.ToUniversalTime().ToString("o");}catch{}
-                    processes.Add(new(){{"entry_type","process"},{"pid",process.Id.ToString()},{"name",process.ProcessName},{"path",path},{"started_utc",start}});
+                foreach(var process in Process.GetProcesses())using(process){try{string path="",start="";try{start=process.StartTime.ToUniversalTime().ToString("o");path=process.MainModule?.FileName??"";}catch{}
+                    processes.Add(new(){{"entry_type","process"},{"pid",process.Id.ToString()},{"name",process.ProcessName},{"path",path},{"started_utc",start},{"running_as",EffectiveAccount(process.Id)}});
                 }catch{status="partial";}}
                 try{foreach(string line in Execute("systemctl",["list-units","--type=service","--state=running","--no-legend","--no-pager","--plain"],2000).Split('\n',StringSplitOptions.RemoveEmptyEntries)){
                     string name=line.Trim().Split(' ',StringSplitOptions.RemoveEmptyEntries)[0];processes.Add(new(){{"entry_type","service"},{"pid","0"},{"name",name},{"path",""},{"started_utc",""}});
@@ -43,6 +43,24 @@ internal static class NetworkContext
         var result=networks.Select(n=>Event("NETWORK_CONTEXT",n)).ToList();result.AddRange(processes.Select(p=>Event("PROCESS_CONTEXT",p)));
         result.Add(Event("CONTEXT_COMPLETE",new { networks=networks.Count,processes=processes.Count,status,note }));return result;
     }
+    private static string EffectiveAccount(int pid)
+    {
+        try
+        {
+            // Linux Uid columns are real, effective, saved and filesystem.
+            foreach (var line in File.ReadLines($"/proc/{pid}/status"))
+            {
+                if (!line.StartsWith("Uid:", StringComparison.Ordinal)) continue;
+                var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length >= 3 && uint.TryParse(fields[2], out var uid))
+                    return uid == 0 ? "root (UID 0)" : $"UID {uid}";
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return "";
+    }
+
     private static Dictionary<string,string> Read(JsonElement row)=>row.EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value.ToString());
     private static string Execute(string file,string[] args,int timeout){
         var info=new ProcessStartInfo(file){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};foreach(string arg in args)info.ArgumentList.Add(arg);
